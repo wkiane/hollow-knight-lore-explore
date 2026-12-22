@@ -2,7 +2,7 @@
 
 Fonte da verdade entre frontend e backend. Só o líder edita.
 
-Base URL (dev): `http://localhost:3000/api`
+Base URL (dev): `http://localhost:3100/api`
 
 ## Formato de erro padrão
 
