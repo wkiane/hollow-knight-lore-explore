@@ -6,6 +6,7 @@ import sys
 from collections.abc import Callable
 from contextlib import AbstractAsyncContextManager, aclosing
 from datetime import datetime
+from itertools import count
 from pathlib import Path
 from time import perf_counter
 from typing import Any
@@ -77,6 +78,7 @@ async def run_evals(
     total = (len(run.models) - len(run.failed_models)) * len(run.questions) * run.repeat
     print(f"{total} respostas e {total if run.judge else 0} julgamentos (juiz: {run.judge})")
     slots = asyncio.Semaphore(CONCURRENCY)
+    done = count(1)
 
     async def one(model: str, question: Question, repeat: int) -> None:
         async with slots:
@@ -99,7 +101,7 @@ async def run_evals(
             except LlmLimitError as exc:
                 run.stopped = f"limite de uso atingido ({exc})"
                 return
-            print(f"[{len(run.results)}/{total}] {_progress(result)}", flush=True)
+            print(f"[{next(done)}/{total}] {_progress(result)}", flush=True)
             _give_up_if_only_failing(run, model)
 
     try:

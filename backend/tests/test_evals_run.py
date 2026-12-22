@@ -15,7 +15,7 @@ from evals.models import Question, Run
 from evals.run import fetch_models, run_evals, unusable
 from tests.llm import API_KEY, chunk, says, searches
 
-MODELS = [
+MODELS: list[dict[str, Any]] = [
     {"id": "bom", "type": "chat", "capabilities": {"tools": {"supported": True}}},
     {"id": "outro", "type": "chat", "capabilities": {"tools": {"supported": True}}},
     {"id": "juiz", "type": "chat", "capabilities": {"tools": {"supported": True}}},
@@ -249,7 +249,7 @@ async def test_lista_de_modelos_fora_do_ar_nao_mostra_a_chave() -> None:
 
 
 def test_modelos_que_servem() -> None:
-    models = {str(m["id"]): m for m in MODELS}
+    models = {m["id"]: m for m in MODELS}
 
     assert unusable("bom", models) is None
     assert unusable("embedding", models)
