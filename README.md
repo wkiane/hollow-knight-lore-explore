@@ -185,6 +185,16 @@ npm run typecheck
 npm run build
 ```
 
+## Comparar modelos (evals)
+
+Para escolher o `LLM_MODEL`, rode em `backend/` (gasta a cota da sua chave):
+
+```bash
+make eval MODELS="deepseek-v4.1-flash mimo-v2.6-flash"
+```
+
+Opções, relatório e custo em [docs/evals.md](docs/evals.md).
+
 ## Agentes e skills
 
 Os agentes e as skills ficam em `.claude/`. Frontend e backend usam a skill `ponytail` (menor mudança completa) em `.claude/skills/`, e a revisão usa `ponytail-review`.
