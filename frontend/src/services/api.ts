@@ -1,4 +1,4 @@
-export const BASE_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:3000/api';
+const BASE_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:3000/api';
 
 export class ApiError extends Error {
   status: number;
@@ -24,9 +24,4 @@ export async function send(path: string, init?: RequestInit): Promise<Response> 
     throw new ApiError(res.status, body?.error?.code ?? 'UNKNOWN', body?.error?.message ?? res.statusText);
   }
   return res;
-}
-
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await send(path, init);
-  return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }

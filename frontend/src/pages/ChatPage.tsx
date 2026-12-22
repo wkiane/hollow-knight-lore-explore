@@ -1,5 +1,6 @@
-import { useRef } from 'react';
+import { useCallback, useRef } from 'react';
 import Composer from '../components/Composer';
+import { errorMessage } from '../components/errorMessage';
 import EmptyState from '../components/EmptyState';
 import TurnView from '../components/TurnView';
 import { useChat } from '../hooks/useChat';
@@ -10,7 +11,7 @@ function announcement(turn: Turn | undefined): string {
   if (!turn) return '';
   if (turn.status === 'done') return 'Resposta pronta.';
   if (turn.status === 'stopped') return 'Resposta interrompida.';
-  if (turn.status === 'error') return 'A resposta falhou.';
+  if (turn.status === 'error') return `A resposta falhou. ${errorMessage(turn.errorCode)}`;
   return turn.searching ? `Buscando na wiki: ${turn.searching}` : 'Respondendo.';
 }
 
@@ -20,14 +21,14 @@ export default function ChatPage() {
   const last = chat.turns.at(-1);
   // Fontes e `done` ficam de fora: a tela não pula para o fim da lista de fontes.
   const { ref: scroller, onScroll, follow } = useStickToBottom(
-    `${chat.turns.length}|${last?.answer.length}|${last?.searching}|${last?.status === 'error'}`,
+    last ? `${chat.turns.length}|${last.answer.length}|${last.searching}|${last.status === 'error'}` : null,
   );
 
   // Em toque, focar o campo abriria o teclado por cima da resposta.
-  const focusInput = () => {
+  const focusInput = useCallback(() => {
     if (window.matchMedia?.('(pointer: coarse)').matches) return;
     input.current?.focus();
-  };
+  }, []);
 
   const ask = (question: string) => {
     follow();
@@ -87,6 +88,7 @@ export default function ChatPage() {
         inputRef={input}
         responding={chat.responding}
         onSend={ask}
+        onStopFocusLost={focusInput}
         onStop={() => {
           chat.stop();
           focusInput();

@@ -25,10 +25,28 @@ const answer = (text: string) =>
     sse('done', {}),
   );
 
+/** Resposta que só termina quando o teste manda. */
+function pendingAnswer() {
+  let finish = () => {};
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      finish = () => {
+        c.enqueue(new TextEncoder().encode(sse('delta', { text: 'Fim.' }) + sse('done', {})));
+        c.close();
+      };
+    },
+  });
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body)));
+  return () => finish();
+}
+
 const sent = (fetch: ReturnType<typeof vi.fn>, call: number) => JSON.parse(fetch.mock.calls[call][1].body) as ChatRequest;
 const field = () => screen.getByRole('textbox', { name: 'Sua pergunta sobre a lore' });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 describe('ChatPage', () => {
   it('envia com Enter (Shift+Enter quebra linha) e cita a fonte', async () => {
@@ -60,7 +78,10 @@ describe('ChatPage', () => {
     render(<ChatPage />);
 
     await userEvent.click(screen.getByRole('button', { name: 'O que é a Infecção?' }));
-    expect(await screen.findByText(/limite de uso da IA/)).toBeInTheDocument();
+    expect(await screen.findByText(/limite de uso da IA/, { selector: 'p:not([role])' })).toBeInTheDocument();
+    // o leitor de tela ouve o motivo, uma vez só
+    expect(screen.getByRole('status')).toHaveTextContent(/^A resposta falhou\. O limite de uso da IA/);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
 
     expect(await screen.findByText('Agora foi.')).toBeInTheDocument();
@@ -101,5 +122,58 @@ describe('ChatPage', () => {
     expect(fetch.mock.calls[1][1].signal!.aborted).toBe(true);
     await userEvent.type(field(), 'três{Enter}');
     expect(JSON.parse(fetch.mock.calls[2][1].body as string).conversation_id).not.toBe(first.conversation_id);
+  });
+
+  it('fica no topo sem conversa, na abertura e depois de "Nova conversa"', async () => {
+    // jsdom não tem layout: simula uma tela baixa, com conteúdo maior que a área.
+    vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(500);
+    const scrollTop = vi.spyOn(Element.prototype, 'scrollTop', 'set');
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer('Oi.')));
+    render(<ChatPage />);
+    expect(scrollTop).not.toHaveBeenCalledWith(500);
+
+    await userEvent.type(field(), 'um{Enter}');
+    await screen.findByText(/^Oi\./);
+    expect(scrollTop).toHaveBeenLastCalledWith(500);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Nova conversa' }));
+    expect(scrollTop).toHaveBeenLastCalledWith(0);
+  });
+
+  it('o segundo clique de um duplo clique em "Perguntar" não interrompe', async () => {
+    const finish = pendingAnswer();
+    render(<ChatPage />);
+
+    await userEvent.type(field(), 'um');
+    await userEvent.click(screen.getByRole('button', { name: 'Perguntar' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Parar' }));
+    finish();
+
+    expect(await screen.findByText('Fim.')).toBeInTheDocument();
+  });
+
+  it('leva o foco para o campo quando a resposta termina com o foco em "Parar"', async () => {
+    const finish = pendingAnswer();
+    render(<ChatPage />);
+
+    await userEvent.type(field(), 'um{Enter}');
+    screen.getByRole('button', { name: 'Parar' }).focus();
+    finish();
+
+    await screen.findByText('Fim.');
+    expect(field()).toHaveFocus();
+  });
+
+  it('não rouba o foco de outro elemento quando a resposta termina', async () => {
+    const finish = pendingAnswer();
+    render(<ChatPage />);
+
+    await userEvent.type(field(), 'um{Enter}');
+    const other = screen.getByRole('button', { name: 'Nova conversa' });
+    other.focus();
+    finish();
+
+    await screen.findByText('Fim.');
+    expect(other).toHaveFocus();
   });
 });

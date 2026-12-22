@@ -34,6 +34,14 @@ describe('readSse', () => {
     expect(await collect([...bytes].map((b) => Uint8Array.of(b)))).toEqual(expected);
   });
 
+  it('ignora o ": ping" do servidor, inclusive entre dois eventos', async () => {
+    const text = ': ping\n\nevent: delta\ndata: a\n\n: ping\n\n: ping\n\nevent: done\ndata: {}\n\n: ping\n\n';
+    expect(await collect([new TextEncoder().encode(text)])).toEqual([
+      { event: 'delta', data: 'a' },
+      { event: 'done', data: '{}' },
+    ]);
+  });
+
   it('descarta bloco incompleto no fim', async () => {
     expect(await collect([new TextEncoder().encode('event: done\ndata: {}\n')])).toEqual([]);
   });
