@@ -7,12 +7,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import Settings
 from app.database import create_engine, create_redis
 from app.errors import register_error_handling
-from app.routes import health, search
+from app.routes import chat, health, search
+from app.services.llm import create_llm
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     yield
+    if app.state.llm:
+        await app.state.llm.http.aclose()
     await app.state.redis.aclose()
     await app.state.engine.dispose()
 
@@ -22,6 +25,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app = FastAPI(title="Hollow Knight Lore Explore", lifespan=lifespan)
     app.state.engine = create_engine(settings.database_url)
     app.state.redis = create_redis(settings.redis_addr)
+    app.state.llm = create_llm(settings.opencode_api_key, settings.llm_model)
 
     register_error_handling(app)
     # Por último: o middleware adicionado por último é o mais externo.
@@ -35,5 +39,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api = APIRouter(prefix="/api")
     api.include_router(health.router)
     api.include_router(search.router)
+    api.include_router(chat.router)
     app.include_router(api)
     return app

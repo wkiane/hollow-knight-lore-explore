@@ -4,7 +4,8 @@ from collections.abc import AsyncIterator
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from tests.db import rollback_session
+from app.services.lore import replace_passages
+from tests.db import passage, rollback_session
 
 
 def _required_env(name: str) -> str:
@@ -12,6 +13,13 @@ def _required_env(name: str) -> str:
     if not value:
         pytest.fail(f"{name} vazio: rode via `make test`")
     return value
+
+
+@pytest.fixture(autouse=True)
+def _sem_ia_real(monkeypatch: pytest.MonkeyPatch) -> None:
+    """O Makefile exporta o .env: sem isto, um teste poderia usar a chave real."""
+    monkeypatch.delenv("OPENCODE_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
 
 
 @pytest.fixture
@@ -28,3 +36,16 @@ def redis_addr() -> str:
 async def db(test_database_url: str) -> AsyncIterator[AsyncSession]:
     async with rollback_session(test_database_url) as session:
         yield session
+
+
+@pytest.fixture
+async def lore(db: AsyncSession) -> AsyncSession:
+    await replace_passages(
+        db,
+        [
+            passage("Hornet", "She is the daughter of the Pale King."),
+            passage("The Pale King", "An ancient Wyrm who transformed."),
+            passage("Myla", "She sings while mining crystals."),
+        ],
+    )
+    return db
