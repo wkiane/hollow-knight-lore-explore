@@ -1,7 +1,7 @@
 -include .env
 export
 
-APP_PORT ?= 3000
+APP_PORT ?= 3100
 
 .PHONY: install run test lint format migrate-up migrate-test import-wiki
 

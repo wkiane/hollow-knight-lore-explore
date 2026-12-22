@@ -5,7 +5,7 @@ from typing import Annotated
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-DEFAULT_CORS_ORIGINS = ["http://localhost:5173"]
+DEFAULT_CORS_ORIGINS = ["http://localhost:5180"]
 
 
 class Settings(BaseSettings):
@@ -17,7 +17,7 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
 
-    app_port: int = 3000
+    app_port: int = 3100
     database_url: str
     redis_addr: str
     redis_prefix: str = ""
