@@ -1,10 +1,58 @@
 @import 'tailwindcss';
 
 @theme {
-  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
-  --color-paper: #e9eef0;
-  --color-ink: #13222c;
-  --color-ok: #1c7a57;
-  --color-warn: #a86a00;
-  --color-down: #b3261e;
+  --font-serif: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'P052', 'URW Palladio L', 'Book Antiqua', Georgia, serif;
+  --color-abyss: #142038;
+  --color-stone: #21314f;
+  --color-mist: #9db1cf;
+  --color-pale: #edf2f9;
+  --color-lumen: #b9e6f5;
+  --color-infection: #ffa04d;
+}
+
+html {
+  color-scheme: dark;
+  background: var(--color-abyss);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-lumen);
+  outline-offset: 3px;
+}
+
+/* o contorno do campo é a borda do compositor */
+textarea:focus-visible {
+  outline: none;
+}
+
+/* luz que desce do alto da caverna */
+.cavern {
+  background:
+    radial-gradient(120% 70% at 50% 0%, #2b4470 0%, transparent 70%),
+    var(--color-abyss);
+}
+
+.lumafly {
+  width: 0.6rem;
+  height: 0.6rem;
+  flex: none;
+  border-radius: 50%;
+  background: #eefbff;
+  box-shadow: 0 0 0.8rem 0.25rem rgb(185 230 245 / 0.6);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .lumafly {
+    animation: breathe 1.6s ease-in-out infinite;
+  }
+
+  .glow {
+    animation: breathe 5s ease-in-out infinite;
+  }
+}
+
+@keyframes breathe {
+  50% {
+    opacity: 0.45;
+  }
 }
