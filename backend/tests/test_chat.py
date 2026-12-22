@@ -50,6 +50,20 @@ async def test_busca_responde_e_devolve_so_as_fontes_citadas(lore: AsyncSession)
     assert "[2] Hornet | Background\nShe is the daughter of the Pale King." in result
 
 
+async def test_prompt_leva_o_glossario_em_portugues(lore: AsyncSession) -> None:
+    provider = FakeProvider(says("ok"))
+
+    await ask(lore, provider)
+
+    prompt = provider.bodies[0]["messages"][0]["content"]
+    _, glossary = prompt.split("Portuguese glossary")
+    for entry in ("Pale King = Rei Pálido", "Deepnest = Ninho Profundo", "Nail = Ferrão;"):
+        assert entry in glossary
+    kept = next(line for line in glossary.splitlines() if line.startswith("Always in English"))
+    assert "Dirtmouth" in kept
+    assert "Hollow Knight" in kept
+
+
 async def test_trecho_repetido_mantem_o_numero(lore: AsyncSession) -> None:
     provider = FakeProvider(
         searches("wyrm", "myla"), searches("pale king"), says("[3] e [1] e [3]")
