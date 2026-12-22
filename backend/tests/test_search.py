@@ -45,6 +45,41 @@ async def test_busca_sem_resultado_e_com_sintaxe_estranha(lore: AsyncSession) ->
     assert await search_passages(lore, "'\"&|!(:*", limit=10) == []
 
 
+async def test_sem_trecho_com_todos_os_termos_devolve_os_que_tem_algum(lore: AsyncSession) -> None:
+    results = await search_passages(lore, "wyrm crystals silksong", limit=10)
+
+    assert {r.page for r in results} == {"The Pale King", "Myla"}
+
+
+async def test_trecho_com_todos_os_termos_dispensa_os_parciais(lore: AsyncSession) -> None:
+    assert [r.page for r in await search_passages(lore, "daughter king", limit=10)] == ["Hornet"]
+
+
+async def test_busca_parcial_ordena_por_relevancia(lore: AsyncSession) -> None:
+    results = await search_passages(lore, "pale king daughter wyrm", limit=10)
+
+    assert [r.page for r in results] == ["The Pale King", "Hornet"]
+
+
+@pytest.mark.parametrize(
+    ("q", "pages"),
+    [
+        ("crystals silksong -wyrm", ["Myla"]),
+        ("wyrm silksong -ancient", []),
+        ('king silksong -"pale king"', []),
+        ('"king pale" crystals', ["Myla"]),
+        ('"king pale"', []),
+        ("silksong -wyrm", []),
+        ("the of", []),
+        ("crystals\x00silksong", ["Myla"]),
+    ],
+)
+async def test_busca_parcial_respeita_negacao_e_frase(
+    lore: AsyncSession, q: str, pages: list[str]
+) -> None:
+    assert [r.page for r in await search_passages(lore, q, limit=10)] == pages
+
+
 async def test_reimportar_substitui_em_vez_de_duplicar(lore: AsyncSession) -> None:
     await replace_passages(lore, [passage("Myla", "She sings.")])
 
