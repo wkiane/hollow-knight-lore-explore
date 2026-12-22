@@ -19,6 +19,12 @@ MAX_SEARCH_ROUNDS = 4
 # Começo da marcação interna do modelo (`<｜DSML｜ calls>`), que às vezes vaza no texto.
 MARKUP = "<｜"
 CITATION = r"\[\d+(?:, ?\d+)*\]"
+QUOTES = "\"'“”‘’«»"
+MAX_PARENTHESIS = 40  # cabe qualquer nome repetido; mais que isso não fica retido
+PARENTHESIS = re.compile(rf" *\(([^()\n]{{1,{MAX_PARENTHESIS}}})\)")
+# Fim de pedaço que espera o próximo: parêntese aberto, o espaço que pode vir antes dele
+# ou um "<", que pode ser o começo da marcação.
+INCOMPLETE = re.compile(rf"(?: *\([^()\n]{{0,{MAX_PARENTHESIS}}}| +|<)\Z")
 PASSAGES_PER_SEARCH = 8
 MAX_CONTEXT_ANSWER = 8000
 
@@ -135,9 +141,9 @@ async def answer(
                 part = held + part
                 if MARKUP in part:
                     raise LlmError("busca escrita como texto")
-                # Um "<" no fim espera o próximo pedaço: pode ser o começo da marcação.
-                held = "<" if part.endswith("<") else ""
-                part = part.removesuffix("<")
+                incomplete = INCOMPLETE.search(part)
+                held = incomplete[0] if incomplete else ""
+                part = _drop_repeated_names(round_text, part.removesuffix(held))
                 if part:
                     round_text += part
                     yield Delta(part)
@@ -174,6 +180,29 @@ async def answer(
         raise LlmError("resposta vazia")
     cited = {number for group in re.findall(CITATION, text) for number in re.findall(r"\d+", group)}
     yield Sources({n: p for n, p in enumerate(passages.values(), start=1) if str(n) in cited}, text)
+
+
+def repeats_name(before: str, inside: str) -> bool:
+    """O parêntese repete o nome logo antes: "Hornet (Hornet)", mesmo com aspas ou citação."""
+    before, name = (re.sub(CITATION, "", text).strip(QUOTES + " ") for text in (before, inside))
+    match = re.search(rf"(?<!\w){re.escape(name)}\Z", before, re.IGNORECASE)
+    if not name or not match:
+        return False
+    # Maiúscula antes indica nome maior: "Troupe Master Grimm (Grimm)". Até 2 letras é artigo.
+    previous = re.search(r"(\w{3,}) \Z", before[: match.start()])
+    return not (previous and previous[1][0].isupper())
+
+
+def _drop_repeated_names(before: str, part: str) -> str:
+    """Tira de `part` os parênteses que repetem o nome, menos as citações dentro deles."""
+
+    def replace(match: re.Match[str]) -> str:
+        if not repeats_name(before + part[: match.start()], match[1]):
+            return match[0]
+        citations = "".join(re.findall(CITATION, match[1]))
+        return f" {citations}" if citations else ""
+
+    return PARENTHESIS.sub(replace, part)
 
 
 def _as_context(answer: str) -> str:
