@@ -94,9 +94,12 @@ async def run_evals(
         async with slots:
             if run.stopped or model in run.failed_models:
                 return
+            # Fora da resposta: uma tentativa descartada pelo 429 também gastou cota.
+            usage: list[dict[str, Any]] = []
             try:
                 result = await _patiently(
-                    run, lambda: _ask(http, key, session, model, question, repeat)
+                    run,
+                    lambda: _ask(http, key, session, model, question, repeat, usage),
                 )
                 run.results.append(result)
                 _save(run, directory)
@@ -107,7 +110,7 @@ async def run_evals(
                     )
                     _save(run, directory)
             except LlmLimitError as exc:
-                run.stopped = f"limite de uso atingido ({exc})"
+                run.stopped = run.stopped or f"limite de uso atingido ({exc})"
                 return
             print(f"[{next(done)}/{total}] {_progress(result)}", flush=True)
             _give_up_if_only_failing(run, model)
@@ -137,6 +140,8 @@ async def _patiently[T](run: Run, call: Callable[[], Awaitable[T]]) -> T:
                 raise
             print(f"muitas chamadas: nova tentativa em {seconds:.0f}s", flush=True)
             await _sleep(seconds)
+            if run.stopped:  # outra resposta atingiu o limite durante a espera
+                raise
     return await call()
 
 
@@ -170,10 +175,12 @@ async def _ask(
     model: str,
     question: Question,
     repeat: int,
+    usage: list[dict[str, Any]],
 ) -> Result:
     """Uma resposta do chat, pelo mesmo caminho da rota, sem salvar a conversa."""
     result = Result(model=model, question_id=question.id, repeat=repeat)
-    llm = Llm(http, key, model, result.usage.append)
+    result.usage = usage
+    llm = Llm(http, key, model, usage.append)
     turns = [Turn(question=t.question, answer=t.answer) for t in question.history]
     start = perf_counter()
     try:
