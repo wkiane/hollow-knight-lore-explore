@@ -66,7 +66,7 @@ class Llm:
     http: httpx.AsyncClient
     api_key: SecretStr
     model: str
-    # Recebe o consumo de cada chamada, no formato do provedor. Só os evals usam.
+    # Recebe o consumo de cada chamada, no formato do provedor e sem validação.
     on_usage: Callable[[dict[str, Any]], None] | None = None
 
     async def stream(

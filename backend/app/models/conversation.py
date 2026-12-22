@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from sqlalchemy import BigInteger, DateTime, ForeignKey, Identity, Index, func
@@ -7,6 +7,13 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
+
+
+class Usage(TypedDict):
+    """Tokens gastos numa resposta."""
+
+    input_tokens: int
+    output_tokens: int
 
 
 class Conversation(Base):
