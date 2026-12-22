@@ -155,6 +155,73 @@ async def test_sinal_de_menor_comum_chega_inteiro(lore: AsyncSession) -> None:
     assert sources.answer == "a < b << c <"
 
 
+@pytest.mark.parametrize("size", [1, 2, 3, 7, 1000])
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("Os pais da Hornet (Hornet) são dois.", "Os pais da Hornet são dois."),
+        ("A Hornet (Hornet), filha", "A Hornet, filha"),
+        ("É a Hornet (Hornet).", "É a Hornet."),
+        ("É a Hornet (Hornet)", "É a Hornet"),
+        ("o Hollow Knight  (hollow knight) caiu", "o Hollow Knight caiu"),
+        ("a “Hornet” [1] (“Hornet”) luta", "a “Hornet” [1] luta"),
+        ("a Hornet (Hornet [1][2]) luta", "a Hornet [1][2] luta"),
+        *[
+            (text, text)
+            for text in (
+                "o Rei Pálido (Pale King) é",
+                "um Mosskin (povo do musgo) é",
+                "o Troupe Master Grimm (Grimm) é",
+                "Hornet\n(Hornet) é",
+                "Senhor (or) é",
+                "a Hornet () é",
+                "a Hornet (Hornet é forte.\n\nFim",
+                "a Hornet (Hornet",
+                "a Hornet (",
+                "a Hornet (Hornet <",
+                "a < b  (c < d) \n fim ",
+                f"a Hornet ({'x' * 100}) é",
+            )
+        ],
+    ],
+)
+async def test_tira_parentese_que_repete_o_nome(
+    lore: AsyncSession, written: str, expected: str, size: int
+) -> None:
+    pieces = [written[i : i + size] for i in range(0, len(written), size)]
+
+    *deltas, sources = await ask(lore, FakeProvider(says(*pieces)))
+
+    assert "".join(d.text for d in deltas if isinstance(d, Delta)) == expected
+    assert sources == Sources({}, expected)
+
+
+async def test_parentese_que_nao_fecha_nao_trava_a_transmissao(lore: AsyncSession) -> None:
+    written = "a Hornet (" + "x" * 500
+
+    *deltas, _ = await ask(lore, FakeProvider(says(*written)))
+
+    # Só o começo do parêntese fica retido; o resto sai pedaço a pedaço.
+    assert len(deltas) > 400
+    assert max(len(d.text) for d in deltas if isinstance(d, Delta)) < 50
+
+
+@pytest.mark.parametrize("size", [1, 2, 1000])
+async def test_marcacao_dentro_de_parentese_nao_chega_ao_cliente(
+    lore: AsyncSession, size: int
+) -> None:
+    written = "Oi (Hornet <｜DSML｜ calls>"
+    provider = FakeProvider(says(*[written[i : i + size] for i in range(0, len(written), size)]))
+    received = ""
+
+    with pytest.raises(LlmError):
+        async for event in answer(lore, provider.llm, CONVERSATION, [], QUESTION):
+            assert isinstance(event, Delta)
+            received += event.text
+
+    assert "<" not in received
+
+
 async def test_rascunho_so_com_busca_invalida_vira_erro(lore: AsyncSession) -> None:
     bad_call = chunk(content="Vou buscar") + chunk(tool_calls=[call_part(0, "{", "a")])
 
