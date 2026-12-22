@@ -1,9 +1,12 @@
 import os
 from collections.abc import AsyncIterator
+from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
+from app.models import Conversation
 from app.services.lore import replace_passages
 from tests.db import passage, rollback_session
 
@@ -49,3 +52,19 @@ async def lore(db: AsyncSession) -> AsyncSession:
         ],
     )
     return db
+
+
+@pytest.fixture
+async def engine(test_database_url: str) -> AsyncIterator[AsyncEngine]:
+    engine = create_async_engine(test_database_url, pool_size=10)
+    yield engine
+    await engine.dispose()
+
+
+@pytest.fixture
+async def conversation_id(engine: AsyncEngine) -> AsyncIterator[UUID]:
+    """Para testes com commit de verdade: apaga a conversa no fim."""
+    id_ = uuid4()
+    yield id_
+    async with engine.begin() as conn:
+        await conn.execute(delete(Conversation).where(Conversation.id == id_))

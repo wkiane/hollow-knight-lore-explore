@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import Settings
 from app.database import create_engine, create_redis
 from app.errors import register_error_handling
-from app.routes import chat, health, search
+from app.routes import chat, conversations, health, search
 from app.services.llm import create_llm
 
 
@@ -40,5 +40,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     api.include_router(health.router)
     api.include_router(search.router)
     api.include_router(chat.router)
+    api.include_router(conversations.router)
     app.include_router(api)
     return app
