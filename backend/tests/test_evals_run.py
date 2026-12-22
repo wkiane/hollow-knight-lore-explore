@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from evals import run as evals_run
 from evals.models import Question, Run
 from evals.run import exit_code, fetch_models, new_run_from, run_evals, unusable
-from tests.llm import API_KEY, chunk, says, searches
+from tests.llm import API_KEY, call_part, chunk, says, searches
 
 MODELS: list[dict[str, Any]] = [
     {"id": "bom", "type": "chat", "capabilities": {"tools": {"supported": True}}},
@@ -219,6 +219,48 @@ async def test_429_passageiro_espera_e_continua(
     [result] = run.results
     assert result.error is None
     assert result.verdict is not None
+
+
+async def test_429_no_meio_da_resposta_conta_o_que_ja_gastou(
+    waits: list[float], tmp_path: Path
+) -> None:
+    calls = 0
+
+    def respond(body: dict[str, Any]) -> str | httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            # Busca inválida: a resposta continua sem passar pelo banco.
+            return USAGE + chunk(tool_calls=[call_part(0, "{", "a")]) + chunk("tool_calls")
+        return httpx.Response(429, text="devagar") if calls == 2 else USAGE + says("Oi")
+
+    run = new_run("bom", judge=None)
+    provider = Provider(bom=respond)
+
+    await run_evals(run, provider.http, SecretStr(API_KEY), AsyncSession, tmp_path)
+
+    assert calls == 3
+    [result] = run.results
+    assert result.answer == "Oi"
+    # Uma chamada da tentativa descartada e uma da que valeu.
+    assert [u["prompt_tokens"] for u in result.usage] == [7, 7]
+
+
+async def test_rodada_que_para_durante_a_espera_nao_chama_de_novo(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    run = new_run("bom", judge=None)
+    provider = Provider(bom=fails(429))
+
+    async def stopped_meanwhile(seconds: float) -> None:
+        run.stopped = "outro motivo"
+
+    monkeypatch.setattr(evals_run, "_sleep", stopped_meanwhile)
+
+    await run_evals(run, provider.http, SecretStr(API_KEY), AsyncSession, tmp_path)
+
+    assert provider.called("bom") == 1
+    assert run.stopped == "outro motivo"
 
 
 @pytest.mark.parametrize(
