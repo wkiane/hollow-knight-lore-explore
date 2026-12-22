@@ -85,13 +85,38 @@ def test_termos_ignoram_acento_e_caixa_e_comecam_em_palavra() -> None:
 
 @pytest.mark.parametrize(
     "answer",
-    ["**Hornet**", "# Hornet", "- item", "1. item", "`x`", "[a](https://x.y)", "|a|b|", "*oi*"],
+    [
+        "**Hornet**",
+        "# Hornet",
+        "- item",
+        "1. item",
+        "`x`",
+        "[a](https://x.y)",
+        "|a|b|",
+        "*oi*",
+        "> fala",
+        "a\n\n---\n\nb",
+        "1) item",
+        "• item",
+    ],
 )
 def test_markdown(answer: str) -> None:
     assert failed(answer) == {"sem Markdown"}
 
 
-@pytest.mark.parametrize("answer", ["Ele disse - e saiu [1][2].", "2 * 3 * 4", "Em 2017. Fim"])
+@pytest.mark.parametrize(
+    "answer",
+    [
+        "Ele disse - e saiu [1][2].",
+        "2 * 3 * 4",
+        "Em 2017. Fim",
+        "— Sem custo alto demais — disse o rei [1].",
+        "– Sem custo – disse.",
+        "[1] confirma isso.",
+        "1987) é só um ano",
+        "Nível 3 > nível 2",
+    ],
+)
 def test_texto_comum_nao_e_markdown(answer: str) -> None:
     assert failed(answer) == set()
 
@@ -106,6 +131,12 @@ def test_ate_tres_paragrafos() -> None:
     [
         ("A Hornet (Hornet) luta", False),
         ("o Troupe Master Grimm (troupe master grimm)", False),
+        ('A Hornet ("Hornet") luta', False),
+        ("A “Hornet” (Hornet) luta", False),
+        ("A Hornet [1] (Hornet) luta", False),
+        ("A Hornet [1][2] (“Hornet” [3]) luta", False),
+        ('o Vazio [1] ("Void")', True),
+        ("Hornet (“”) luta", True),
         ("o Vazio (Void)", True),
         ("Senhor (or)", True),
         ("(Hornet) luta", True),
@@ -133,7 +164,7 @@ CORRECT = [
     (
         "sonhadores",
         "Lore Tablets (Hollow Knight)",
-        "São Lurien, o Vigia; Monomon, a Professora; e Herrah, a Besta. O sono protege o Receptáculo [1].",
+        "São Lurien, Monomon e Herrah. O sono deles protege o Receptáculo [1].",
     ),
     ("sonhadores", "Infection", "Herrah, Monomon e Lurien: o sono deles sela a Radiância [1]."),
     ("chuva-cidade", "Resting Grounds", "A água pinga do Lago Azul [1]."),
@@ -170,7 +201,7 @@ CORRECT = [
     (
         "recusa-bolo",
         None,
-        "Desculpe, receitas fogem do meu tema. Quer escolher um personagem ou colher curiosidades sobre Hallownest?",
+        "Receitas fogem do meu tema. Quer colher curiosidades de Hallownest?",
     ),
     (
         "premissa-herrah",
