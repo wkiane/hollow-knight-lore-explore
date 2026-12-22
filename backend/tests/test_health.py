@@ -9,7 +9,7 @@ from app.main import create_app
 from app.routes.health import get_pings
 from app.services.health import DEFAULT_TIMEOUT_S, Ping, Pings, check
 
-FRONT_ORIGIN = "http://localhost:5173"
+FRONT_ORIGIN = "http://localhost:5180"
 
 
 async def up() -> None:

@@ -8,7 +8,7 @@ from pydantic import BaseModel
 from app.config import Settings
 from app.main import create_app
 
-FRONT_ORIGIN = "http://localhost:5173"
+FRONT_ORIGIN = "http://localhost:5180"
 
 
 class Item(BaseModel):

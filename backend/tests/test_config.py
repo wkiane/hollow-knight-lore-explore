@@ -36,8 +36,8 @@ def test_le_todas_as_variaveis(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_usa_padroes_quando_opcionais_faltam(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = load(monkeypatch, REQUIRED)
 
-    assert settings.app_port == 3000
-    assert settings.cors_origins == ["http://localhost:5173"]
+    assert settings.app_port == 3100
+    assert settings.cors_origins == ["http://localhost:5180"]
 
 
 @pytest.mark.parametrize("missing", ["DATABASE_URL", "REDIS_ADDR"])
@@ -50,12 +50,12 @@ def test_erro_quando_obrigatoria_falta(monkeypatch: pytest.MonkeyPatch, missing:
 def test_cors_origins_vazio_usa_padrao(monkeypatch: pytest.MonkeyPatch, value: str) -> None:
     settings = load(monkeypatch, REQUIRED | {"CORS_ORIGINS": value})
 
-    assert settings.cors_origins == ["http://localhost:5173"]
+    assert settings.cors_origins == ["http://localhost:5180"]
 
 
 def test_cors_origins_curinga_e_recusado(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(ValidationError, match="CORS_ORIGINS"):
-        load(monkeypatch, REQUIRED | {"CORS_ORIGINS": "http://localhost:5173,*"})
+        load(monkeypatch, REQUIRED | {"CORS_ORIGINS": "http://localhost:5180,*"})
 
 
 def test_erro_de_config_nao_mostra_a_senha(monkeypatch: pytest.MonkeyPatch) -> None:
