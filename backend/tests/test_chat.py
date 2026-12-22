@@ -17,7 +17,7 @@ from app.main import create_app
 from app.models import Conversation, Turn
 from app.routes.chat import get_previous_turns
 from app.services.chat import MAX_SEARCH_ROUNDS, Delta, Event, Searching, Sources, answer
-from app.services.conversations import get_conversation, save_turn
+from app.services.conversations import delete_conversation, get_conversation, save_turn
 from app.services.llm import Llm, LlmError
 from tests.db import wait_blocked
 from tests.llm import API_KEY, FakeProvider, call_part, chunk, says, searches
@@ -328,7 +328,7 @@ async def test_continuar_usa_o_historico_salvo_e_repetir_substitui(
 async def test_turno_de_outra_conversa_devolve_409(
     lore: AsyncSession, test_database_url: str
 ) -> None:
-    await save_turn(lore, uuid4(), TURN, "Quem?", "Ele.", [])
+    await save_turn(lore, uuid4(), TURN, "Quem?", "Ele.", [], None)
     provider = FakeProvider()
 
     response = await post(app_with(test_database_url, provider.llm, lore), body())
@@ -343,10 +343,30 @@ async def test_turno_de_outra_conversa_devolve_409(
 async def test_falha_ao_salvar_vira_error_sem_done(
     lore: AsyncSession, test_database_url: str
 ) -> None:
-    await save_turn(lore, uuid4(), TURN, "Quem?", "Ele.", [])
+    await save_turn(lore, uuid4(), TURN, "Quem?", "Ele.", [], None)
     app = app_with(test_database_url, FakeProvider(says("ok")).llm, lore)
     # Como se o conflito surgisse depois da checagem inicial.
-    app.dependency_overrides[get_previous_turns] = lambda: []
+    app.dependency_overrides[get_previous_turns] = lambda: (None, [])
+
+    events = events_of(await post(app, body()))
+
+    assert [name for name, _ in events] == ["delta", "sources", "error"]
+    assert events[-1][1]["error"]["code"] == "LLM_ERROR"
+    assert await get_conversation(lore, CONVERSATION) is None
+
+
+async def test_conversa_apagada_durante_a_resposta_nao_volta(
+    lore: AsyncSession, test_database_url: str
+) -> None:
+    # Repetir o único turno: não há contexto, mas a conversa já existia.
+    await save_turn(lore, CONVERSATION, TURN, "Quem?", "Ele.", [], None)
+
+    async def reply(_: httpx.Request) -> httpx.Response:
+        assert await delete_conversation(lore, CONVERSATION)
+        return httpx.Response(200, text=says("ok"))
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+    app = app_with(test_database_url, Llm(http, SecretStr(API_KEY), "modelo-x"), lore)
 
     events = events_of(await post(app, body()))
 
@@ -414,7 +434,7 @@ async def test_desconectar_enquanto_salva_nao_salva(
     app = app_with(test_database_url, FakeProvider(says("ok")).llm)
     request = body(conversation_id=str(conversation_id), turn_id=str(uuid4()))
     async with AsyncSession(engine) as db:
-        await save_turn(db, conversation_id, first, "Quem?", "Ele.", [])
+        await save_turn(db, conversation_id, first, "Quem?", "Ele.", [], None)
 
     async with app.router.lifespan_context(app), AsyncSession(engine) as blocker:
         await blocker.get(Conversation, conversation_id, with_for_update=True)
@@ -476,7 +496,7 @@ async def test_falha_da_ia_encerra_com_error_sem_done(
 
 async def test_falha_do_banco_no_meio(caplog: pytest.LogCaptureFixture) -> None:
     app = app_with("postgresql+psycopg://u:p@127.0.0.1:1/x", FakeProvider(searches("wyrm")).llm)
-    app.dependency_overrides[get_previous_turns] = lambda: []
+    app.dependency_overrides[get_previous_turns] = lambda: (None, [])
 
     response = await post(app, body())
 

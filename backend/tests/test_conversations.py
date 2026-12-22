@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from sqlalchemy import event, func, select
+from sqlalchemy import delete, event, func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.config import Settings
@@ -14,6 +14,7 @@ from app.database import get_session
 from app.main import create_app
 from app.models import Conversation, Turn
 from app.services.conversations import (
+    ConversationDeletedError,
     TurnConflictError,
     delete_conversation,
     get_conversation,
@@ -42,9 +43,10 @@ async def save(
     question: str = "Quem é o Rei Pálido?",
     answer: str = "Um Wyrm [1].",
     sources: list[dict[str, Any]] | None = None,
+    created_at: datetime | None = None,
 ) -> UUID:
     turn_id = turn_id or uuid4()
-    await save_turn(db, conversation_id, turn_id, question, answer, sources or [])
+    await save_turn(db, conversation_id, turn_id, question, answer, sources or [], created_at)
     return turn_id
 
 
@@ -148,7 +150,7 @@ async def test_previous_turns_devolve_os_9_mais_recentes_em_ordem(db: AsyncSessi
     for i in range(11):
         await save(db, conversation_id, question=f"p{i}")
 
-    turns = await previous_turns(db, conversation_id, uuid4())
+    _, turns = await previous_turns(db, conversation_id, uuid4())
 
     assert [turn.question for turn in turns] == [f"p{i}" for i in range(2, 11)]
 
@@ -157,15 +159,40 @@ async def test_previous_turns_ao_repetir_traz_so_os_anteriores_a_ele(db: AsyncSe
     conversation_id = uuid4()
     ids = [await save(db, conversation_id, question=f"p{i}") for i in range(3)]
 
-    assert [t.question for t in await previous_turns(db, conversation_id, ids[1])] == ["p0"]
+    _, turns = await previous_turns(db, conversation_id, ids[1])
+
+    assert [turn.question for turn in turns] == ["p0"]
 
 
 async def test_previous_turns_conversa_nova_e_turno_de_outra(db: AsyncSession) -> None:
     turn_id = await save(db, uuid4())
 
-    assert await previous_turns(db, uuid4(), uuid4()) == []
+    assert await previous_turns(db, uuid4(), uuid4()) == (None, [])
     with pytest.raises(TurnConflictError):
         await previous_turns(db, uuid4(), turn_id)
+
+
+async def test_previous_turns_ao_repetir_o_unico_turno_ainda_ve_a_conversa(
+    db: AsyncSession,
+) -> None:
+    conversation_id = uuid4()
+    turn_id = await save(db, conversation_id)
+    conversation, _ = await saved(db, conversation_id)
+
+    assert await previous_turns(db, conversation_id, turn_id) == (conversation.created_at, [])
+
+
+async def test_conversa_vista_e_apagada_nao_volta(db: AsyncSession) -> None:
+    conversation_id = uuid4()
+    await save(db, conversation_id)
+    created_at, _ = await previous_turns(db, conversation_id, uuid4())
+    await save(db, conversation_id, created_at=created_at)
+    await delete_conversation(db, conversation_id)
+
+    with pytest.raises(ConversationDeletedError):
+        await save(db, conversation_id, created_at=created_at)
+
+    assert await get_conversation(db, conversation_id) is None
 
 
 async def test_lista_da_mais_recente_para_a_mais_antiga(db: AsyncSession) -> None:
@@ -334,9 +361,22 @@ async def hold(db: AsyncSession, conversation_id: UUID, turn_id: UUID) -> None:
     await db.flush()
 
 
-async def save_alone(engine: AsyncEngine, conversation_id: UUID, turn_id: UUID) -> None:
+async def save_alone(
+    engine: AsyncEngine, conversation_id: UUID, turn_id: UUID, created_at: datetime | None = None
+) -> None:
     async with AsyncSession(engine) as db:
-        await save(db, conversation_id, turn_id)
+        await save(db, conversation_id, turn_id, created_at=created_at)
+
+
+async def delete_alone(engine: AsyncEngine, conversation_id: UUID) -> bool:
+    async with AsyncSession(engine) as db:
+        return await delete_conversation(db, conversation_id)
+
+
+async def created_at_of(engine: AsyncEngine, conversation_id: UUID) -> datetime | None:
+    async with AsyncSession(engine) as db:
+        created_at, _ = await previous_turns(db, conversation_id, uuid4())
+    return created_at
 
 
 async def test_turnos_simultaneos_ficam_na_ordem_de_chegada(
@@ -373,3 +413,59 @@ async def test_mesmo_turno_ao_mesmo_tempo_em_duas_conversas_so_salva_um(
         _, turns = await saved(db, conversation_id)
         assert [turn.id for turn in turns] == [turn_id]
         assert await delete_conversation(db, other) is False
+
+
+async def test_salvar_espera_o_delete_e_nao_recria_a_conversa(
+    engine: AsyncEngine, conversation_id: UUID
+) -> None:
+    await save_alone(engine, conversation_id, uuid4())
+    created_at = await created_at_of(engine, conversation_id)
+    async with AsyncSession(engine) as blocker:
+        await blocker.execute(delete(Conversation).where(Conversation.id == conversation_id))
+        late = asyncio.create_task(save_alone(engine, conversation_id, uuid4(), created_at))
+        await wait_blocked(engine, blocker)
+        await blocker.commit()
+
+    with pytest.raises(ConversationDeletedError):
+        await late
+
+    async with AsyncSession(engine) as db:
+        assert await get_conversation(db, conversation_id) is None
+
+
+async def test_delete_espera_o_salvamento_e_leva_o_turno_novo(
+    engine: AsyncEngine, conversation_id: UUID
+) -> None:
+    turn_id = uuid4()
+    await save_alone(engine, conversation_id, uuid4())
+    created_at = await created_at_of(engine, conversation_id)
+    async with asyncio.TaskGroup() as tasks, AsyncSession(engine) as blocker:
+        # Segura o salvamento no meio: ele já travou a conversa e espera o id do turno.
+        await hold(blocker, uuid4(), turn_id)
+        tasks.create_task(save_alone(engine, conversation_id, turn_id, created_at))
+        await wait_blocked(engine, blocker)
+        deleted = tasks.create_task(delete_alone(engine, conversation_id))
+        await wait_blocked(engine, blocker, 2)
+        await blocker.rollback()
+
+    assert deleted.result() is True
+    async with AsyncSession(engine) as db:
+        assert await get_conversation(db, conversation_id) is None
+        assert await db.get(Turn, turn_id) is None
+
+
+async def test_conversa_apagada_e_recriada_por_outro_pedido_nao_recebe_o_turno(
+    engine: AsyncEngine, conversation_id: UUID
+) -> None:
+    recreated = uuid4()
+    await save_alone(engine, conversation_id, uuid4())
+    created_at = await created_at_of(engine, conversation_id)
+    await delete_alone(engine, conversation_id)
+    await save_alone(engine, conversation_id, recreated)
+
+    with pytest.raises(ConversationDeletedError):
+        await save_alone(engine, conversation_id, uuid4(), created_at)
+
+    async with AsyncSession(engine) as db:
+        _, turns = await saved(db, conversation_id)
+    assert [turn.id for turn in turns] == [recreated]
