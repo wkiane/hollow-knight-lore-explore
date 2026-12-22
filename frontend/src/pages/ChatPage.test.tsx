@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { sse, sseResponse } from '../test/sseResponse';
 import type { ChatRequest } from '../types/chat';
@@ -25,6 +25,12 @@ const answer = (text: string) =>
     sse('done', {}),
   );
 
+/** Só o chat usa o mock do teste; a lista de conversas vem sempre vazia. */
+const stubChat = (chat: (url: string, init: RequestInit) => unknown) =>
+  vi.stubGlobal('fetch', (url: string, init: RequestInit) =>
+    url.endsWith('/conversations') ? Promise.resolve(new Response('{"conversations":[]}')) : chat(url, init),
+  );
+
 /** Resposta que só termina quando o teste manda. */
 function pendingAnswer() {
   let finish = () => {};
@@ -36,14 +42,16 @@ function pendingAnswer() {
       };
     },
   });
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(body)));
+  stubChat(vi.fn().mockResolvedValue(new Response(body)));
   return () => finish();
 }
 
 const sent = (fetch: ReturnType<typeof vi.fn>, call: number) => JSON.parse(fetch.mock.calls[call][1].body) as ChatRequest;
+const chatStatus = () => screen.getAllByRole('status')[0];
 const field = () => screen.getByRole('textbox', { name: 'Sua pergunta sobre a lore' });
 
 afterEach(() => {
+  window.history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -51,13 +59,14 @@ afterEach(() => {
 describe('ChatPage', () => {
   it('envia com Enter (Shift+Enter quebra linha) e cita a fonte', async () => {
     const fetch = vi.fn().mockResolvedValue(answer('O rei [1]. Sem fonte [9].'));
-    vi.stubGlobal('fetch', fetch);
+    stubChat(fetch);
     render(<ChatPage />);
 
     await userEvent.type(field(), 'Quem{Shift>}{Enter}{/Shift}é?{Enter}');
 
     const cite = await screen.findByRole('button', { name: 'Ver fonte 1' });
-    expect(sent(fetch, 0).messages).toEqual([{ role: 'user', content: 'Quem\né?' }]);
+    expect(sent(fetch, 0)).toMatchObject({ question: 'Quem\né?' });
+    expect(Object.keys(sent(fetch, 0)).sort()).toEqual(['conversation_id', 'question', 'turn_id']);
     expect(field()).toHaveValue('');
     expect(screen.queryByText(/\[9\]/)).not.toBeInTheDocument();
 
@@ -74,18 +83,18 @@ describe('ChatPage', () => {
       .fn()
       .mockResolvedValueOnce(sseResponse(sse('error', { error: { code: 'LLM_LIMIT', message: 'x' } })))
       .mockResolvedValueOnce(answer('Agora foi.'));
-    vi.stubGlobal('fetch', fetch);
+    stubChat(fetch);
     render(<ChatPage />);
 
     await userEvent.click(screen.getByRole('button', { name: 'O que é a Infecção?' }));
     expect(await screen.findByText(/limite de uso da IA/, { selector: 'p:not([role])' })).toBeInTheDocument();
     // o leitor de tela ouve o motivo, uma vez só
-    expect(screen.getByRole('status')).toHaveTextContent(/^A resposta falhou\. O limite de uso da IA/);
+    expect(chatStatus()).toHaveTextContent(/^A resposta falhou\. O limite de uso da IA/);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
 
     expect(await screen.findByText('Agora foi.')).toBeInTheDocument();
-    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(1);
+    expect(within(screen.getByRole('list', { name: 'Conversa' })).getAllByRole('heading', { level: 2 })).toHaveLength(1);
     expect(sent(fetch, 1)).toEqual(sent(fetch, 0));
   });
 
@@ -101,7 +110,7 @@ describe('ChatPage', () => {
         ),
       ),
     );
-    vi.stubGlobal('fetch', fetch);
+    stubChat(fetch);
     render(<ChatPage />);
 
     await userEvent.type(field(), 'um{Enter}');
@@ -115,10 +124,11 @@ describe('ChatPage', () => {
 
     await userEvent.type(field(), '{Enter}');
     const [first, second] = [0, 1].map((i) => JSON.parse(fetch.mock.calls[i][1].body as string) as ChatRequest);
-    expect(second.messages).toEqual([{ role: 'user', content: 'dois' }]);
+    expect(second.question).toBe('dois');
+    expect(second.turn_id).not.toBe(first.turn_id);
     expect(second.conversation_id).toBe(first.conversation_id);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Nova conversa' }));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Nova conversa' })[0]);
     expect(fetch.mock.calls[1][1].signal!.aborted).toBe(true);
     await userEvent.type(field(), 'três{Enter}');
     expect(JSON.parse(fetch.mock.calls[2][1].body as string).conversation_id).not.toBe(first.conversation_id);
@@ -128,7 +138,7 @@ describe('ChatPage', () => {
     // jsdom não tem layout: simula uma tela baixa, com conteúdo maior que a área.
     vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(500);
     const scrollTop = vi.spyOn(Element.prototype, 'scrollTop', 'set');
-    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(answer('Oi.')));
+    stubChat(vi.fn().mockResolvedValue(answer('Oi.')));
     render(<ChatPage />);
     expect(scrollTop).not.toHaveBeenCalledWith(500);
 
@@ -136,7 +146,7 @@ describe('ChatPage', () => {
     await screen.findByText(/^Oi\./);
     expect(scrollTop).toHaveBeenLastCalledWith(500);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Nova conversa' }));
+    await userEvent.click(screen.getAllByRole('button', { name: 'Nova conversa' })[0]);
     expect(scrollTop).toHaveBeenLastCalledWith(0);
   });
 
@@ -169,7 +179,7 @@ describe('ChatPage', () => {
     render(<ChatPage />);
 
     await userEvent.type(field(), 'um{Enter}');
-    const other = screen.getByRole('button', { name: 'Nova conversa' });
+    const other = screen.getAllByRole('button', { name: 'Nova conversa' })[0];
     other.focus();
     finish();
 

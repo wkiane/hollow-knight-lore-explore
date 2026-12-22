@@ -9,8 +9,12 @@ type AnswerTextProps = {
 export default function AnswerText({ text, sources, onCite }: AnswerTextProps) {
   const numbers = new Set(sources.map((s) => s.number));
   const paragraphs = text
-    .replace(/ ?\[\d*$/, '') // marcador ainda chegando
-    .replace(/ ?\[(\d+)\]/g, (marker, n: string) => (numbers.has(Number(n)) ? marker : ''))
+    .replace(/ ?\[[\d,\s]*$/, '') // marcador ainda chegando
+    // "[1, 2]" vira "[1][2]"; número sem fonte some.
+    .replace(/( ?)\[(\d+(?:\s*,\s*\d+)*)\]/g, (_, space: string, list: string) => {
+      const cited = list.split(',').map(Number).filter((n) => numbers.has(n));
+      return cited.length ? space + cited.map((n) => `[${n}]`).join('') : '';
+    })
     .split(/\n\s*\n/)
     .filter((p) => p.trim());
 

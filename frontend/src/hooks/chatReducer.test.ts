@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { buildMessages, chatReducer, type ChatAction, type ChatState } from './chatReducer';
+import { chatReducer, type ChatAction, type ChatState } from './chatReducer';
 
-const empty: ChatState = { conversationId: 'c1', turns: [] };
+const empty: ChatState = { conversationId: 'c1', turns: [], view: 'ready', live: false };
 const run = (...actions: ChatAction[]) => actions.reduce(chatReducer, empty);
 const ask: ChatAction = { type: 'ASK', id: '1', question: 'Q1' };
 const delta = (text: string, id = '1'): ChatAction => ({ type: 'EVENT', id, event: { event: 'delta', data: { text } } });
@@ -43,39 +43,36 @@ describe('chatReducer', () => {
   });
 
   it('RESET limpa e troca o conversation_id', () => {
-    expect(run(ask, { type: 'RESET', conversationId: 'c2' })).toEqual({ conversationId: 'c2', turns: [] });
-  });
-});
-
-describe('buildMessages', () => {
-  const done = (n: number, answer = `R${n}`): ChatAction[] => [
-    { type: 'ASK', id: `${n}`, question: `Q${n}` },
-    delta(answer, `${n}`),
-    { type: 'DONE', id: `${n}` },
-  ];
-
-  it('deixa de fora turnos com erro ou interrompidos, com suas perguntas', () => {
-    const state = run(
-      ...done(1),
-      { type: 'ASK', id: '2', question: 'Q2' },
-      { type: 'FAIL', id: '2', code: 'NETWORK' },
-      { type: 'ASK', id: '3', question: 'Q3' },
-      delta('parcial', '3'),
-      { type: 'STOP' },
-    );
-    expect(buildMessages(state.turns, 'Q4').map((m) => m.content)).toEqual(['Q1', 'R1', 'Q4']);
+    expect(run(ask, { type: 'RESET', conversationId: 'c2' })).toEqual({ ...empty, conversationId: 'c2' });
   });
 
-  it('manda no máximo 20 mensagens, começando por user', () => {
-    const state = run(...Array.from({ length: 15 }, (_, i) => done(i)).flat());
-    const messages = buildMessages(state.turns, 'nova');
-    expect(messages).toHaveLength(19);
-    expect(messages[0]).toEqual({ role: 'user', content: 'Q6' });
-    expect(messages.map((m) => m.role)).toEqual(messages.map((_, i) => (i % 2 ? 'assistant' : 'user')));
+  const license = { name: 'CC', url: 'u' };
+  const loaded = (conversationId: string): ChatAction => ({
+    type: 'LOADED',
+    conversationId,
+    license,
+    turns: [{ id: 't', question: 'Q', answer: 'R [1]', sources: [] }],
   });
 
-  it('corta a resposta em 8000 caracteres', () => {
-    const state = run(...done(1, 'a'.repeat(9000)));
-    expect(buildMessages(state.turns, 'q')[1].content).toHaveLength(8000);
+  it('OPEN e LOADED restauram os turnos como respostas prontas', () => {
+    expect(run(ask, { type: 'OPEN', conversationId: 'c2' })).toMatchObject({ turns: [], view: 'loading', live: false });
+    const state = run({ type: 'OPEN', conversationId: 'c2' }, loaded('c2'));
+    expect(state).toMatchObject({ view: 'ready', live: false });
+    expect(state.turns[0]).toMatchObject({ id: 't', answer: 'R [1]', license, status: 'done' });
+  });
+
+  it('LOADED e LOAD_FAILED de outra conversa são ignorados', () => {
+    const state = run({ type: 'OPEN', conversationId: 'c3' }, loaded('c2'), {
+      type: 'LOAD_FAILED',
+      conversationId: 'c2',
+      notFound: true,
+    });
+    expect(state).toMatchObject({ conversationId: 'c3', view: 'loading', turns: [] });
+  });
+
+  it('LOAD_FAILED distingue conversa inexistente de falha', () => {
+    const open: ChatAction = { type: 'OPEN', conversationId: 'c2' };
+    expect(run(open, { type: 'LOAD_FAILED', conversationId: 'c2', notFound: true }).view).toBe('notFound');
+    expect(run(open, { type: 'LOAD_FAILED', conversationId: 'c2', notFound: false }).view).toBe('error');
   });
 });

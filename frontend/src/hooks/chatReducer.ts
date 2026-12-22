@@ -1,6 +1,14 @@
-import type { ChatEvent, ChatMessage, Turn } from '../types/chat';
+import type { ChatEvent, License, Turn } from '../types/chat';
+import type { SavedTurn } from '../types/conversation';
 
-export type ChatState = { conversationId: string; turns: Turn[] };
+export type ChatState = {
+  conversationId: string;
+  turns: Turn[];
+  /** Situação da conversa salva que está sendo aberta. Conversa nova é 'ready'. */
+  view: 'ready' | 'loading' | 'error' | 'notFound';
+  /** Houve pergunta nesta visita: só então o status do último turno é anunciado. */
+  live: boolean;
+};
 
 export type ChatAction =
   | { type: 'ASK'; id: string; question: string }
@@ -9,10 +17,10 @@ export type ChatAction =
   | { type: 'DONE'; id: string }
   | { type: 'FAIL'; id: string; code: string }
   | { type: 'STOP' }
-  | { type: 'RESET'; conversationId: string };
-
-const MAX_PAST_TURNS = 9; // 9 pares + a pergunta atual = 19 mensagens (o contrato aceita 20)
-const MAX_ANSWER = 8000;
+  | { type: 'RESET'; conversationId: string }
+  | { type: 'OPEN'; conversationId: string }
+  | { type: 'LOADED'; conversationId: string; license: License; turns: SavedTurn[] }
+  | { type: 'LOAD_FAILED'; conversationId: string; notFound: boolean };
 
 const newTurn = (id: string, question: string): Turn => ({
   id,
@@ -46,13 +54,13 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
 
   switch (action.type) {
     case 'ASK':
-      return { ...state, turns: [...state.turns, newTurn(action.id, action.question)] };
+      return { ...state, live: true, turns: [...state.turns, newTurn(action.id, action.question)] };
     case 'RETRY':
-      return { ...state, turns: state.turns.map((t) => (t.id === action.id ? newTurn(t.id, t.question) : t)) };
+      return { ...state, live: true, turns: state.turns.map((t) => (t.id === action.id ? newTurn(t.id, t.question) : t)) };
     case 'EVENT':
       return update(action.id, (t) => applyEvent(t, action.event));
     case 'DONE':
-      // Resposta vazia não pode ir para o histórico: vira erro.
+      // Resposta vazia não serve: vira erro, para poder tentar de novo.
       return update(action.id, (t) =>
         t.answer.trim()
           ? { ...t, status: 'done', searching: null }
@@ -66,19 +74,25 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         turns: state.turns.map((t) => (t.status === 'streaming' ? { ...t, status: 'stopped', searching: null } : t)),
       };
     case 'RESET':
-      return { conversationId: action.conversationId, turns: [] };
+      return { conversationId: action.conversationId, turns: [], view: 'ready', live: false };
+    case 'OPEN':
+      return { conversationId: action.conversationId, turns: [], view: 'loading', live: false };
+    // Resposta atrasada de outra conversa é ignorada: vale a última escolhida.
+    case 'LOADED':
+      if (action.conversationId !== state.conversationId) return state;
+      return {
+        ...state,
+        view: 'ready',
+        turns: action.turns.map((t) => ({
+          ...newTurn(t.id, t.question),
+          answer: t.answer,
+          sources: t.sources,
+          license: action.license,
+          status: 'done',
+        })),
+      };
+    case 'LOAD_FAILED':
+      if (action.conversationId !== state.conversationId) return state;
+      return { ...state, view: action.notFound ? 'notFound' : 'error' };
   }
-}
-
-/** Só pares completos entram no histórico, o que mantém a alternância user/assistant. */
-export function buildMessages(turns: Turn[], question: string): ChatMessage[] {
-  const past = turns.filter((t) => t.status === 'done').slice(-MAX_PAST_TURNS);
-  return [
-    ...past.flatMap((t): ChatMessage[] => [
-      { role: 'user', content: t.question },
-      // Array.from corta por code point, sem partir um par surrogate.
-      { role: 'assistant', content: Array.from(t.answer.trim()).slice(0, MAX_ANSWER).join('') },
-    ]),
-    { role: 'user', content: question },
-  ];
 }

@@ -3,7 +3,7 @@ import { sse, sseResponse } from '../test/sseResponse';
 import type { ChatEvent, ChatRequest } from '../types/chat';
 import { streamChat } from './chatService';
 
-const body: ChatRequest = { conversation_id: 'c1', messages: [{ role: 'user', content: 'Oi?' }] };
+const body: ChatRequest = { conversation_id: 'c1', turn_id: 't1', question: 'Oi?' };
 
 const stub = (response: Response) => {
   const fetch = vi.fn().mockResolvedValue(response);
@@ -31,6 +31,7 @@ describe('streamChat', () => {
   });
 
   it.each([
+    [409, 'CONFLICT'],
     [422, 'VALIDATION_ERROR'],
     [503, 'SERVICE_UNAVAILABLE'],
   ])('%i vira ApiError %s', async (status, code) => {

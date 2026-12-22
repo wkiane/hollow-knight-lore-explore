@@ -1,62 +1,145 @@
-import { useEffect, useReducer, useRef } from 'react';
+import { useCallback, useEffect, useReducer, useRef } from 'react';
 import { ApiError } from '../services/api';
 import { streamChat } from '../services/chatService';
-import type { Turn } from '../types/chat';
-import { buildMessages, chatReducer } from './chatReducer';
+import { getConversation } from '../services/conversationService';
+import { chatReducer, type ChatState } from './chatReducer';
+import { conversationInUrl, writeConversationUrl } from './conversationUrl';
 import { newId } from './newId';
+import type { ConversationSummary } from '../types/conversation';
 
-export function useChat() {
-  const [state, dispatch] = useReducer(chatReducer, undefined, () => ({ conversationId: newId(), turns: [] as Turn[] }));
-  const controller = useRef<AbortController | null>(null);
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-  useEffect(() => () => controller.current?.abort(), []);
+function initialState(): ChatState {
+  const id = conversationInUrl();
+  return { conversationId: id ?? newId(), turns: [], view: id === null ? 'ready' : 'loading', live: false };
+}
 
-  async function run(id: string, question: string, previous: Turn[]) {
-    const current = new AbortController();
-    controller.current = current;
-    try {
-      await streamChat(
-        { conversation_id: state.conversationId, messages: buildMessages(previous, question) },
-        current.signal,
-        (event) => dispatch({ type: 'EVENT', id, event }),
-      );
-      dispatch({ type: 'DONE', id });
-    } catch (error) {
-      if (!current.signal.aborted) {
-        dispatch({ type: 'FAIL', id, code: error instanceof ApiError ? error.code : 'UNKNOWN' });
+/** `refreshList`: chamado quando a lista de conversas pode ter ficado desatualizada. */
+export function useChat(refreshList: () => Promise<ConversationSummary[] | null>) {
+  const [state, dispatch] = useReducer(chatReducer, undefined, initialState);
+  const stream = useRef<AbortController | null>(null);
+  const loading = useRef<AbortController | null>(null);
+  // A conversa aberta agora, para quem responde depois de um await.
+  const shown = useRef(state.conversationId);
+
+  const abortAll = useCallback(() => {
+    stream.current?.abort();
+    loading.current?.abort();
+  }, []);
+
+  const load = useCallback(
+    async (id: string) => {
+      abortAll();
+      shown.current = id;
+      const current = new AbortController();
+      loading.current = current;
+      dispatch({ type: 'OPEN', conversationId: id });
+      // Nem pergunta à API: "..", por exemplo, mudaria o caminho da requisição.
+      if (!UUID.test(id)) {
+        dispatch({ type: 'LOAD_FAILED', conversationId: id, notFound: true });
+        return;
       }
-    } finally {
-      if (controller.current === current) controller.current = null;
+      try {
+        const { license, turns } = await getConversation(id, current.signal);
+        if (!current.signal.aborted) dispatch({ type: 'LOADED', conversationId: id, license, turns });
+      } catch (error) {
+        if (current.signal.aborted) return;
+        // apagada em outra aba: a lista daqui ainda a mostra
+        if (error instanceof ApiError && error.status === 404) void refreshList();
+        const notFound = error instanceof ApiError && (error.status === 404 || error.status === 422);
+        dispatch({ type: 'LOAD_FAILED', conversationId: id, notFound });
+      }
+    },
+    [abortAll, refreshList],
+  );
+
+  const startNew = useCallback(() => {
+    abortAll();
+    shown.current = newId();
+    dispatch({ type: 'RESET', conversationId: shown.current });
+  }, [abortAll]);
+
+  // Abertura da página e voltar/avançar do navegador.
+  useEffect(() => {
+    const sync = () => {
+      const id = conversationInUrl();
+      if (id === null) startNew();
+      else void load(id);
+    };
+    if (conversationInUrl() !== null) sync();
+    window.addEventListener('popstate', sync);
+    return () => {
+      window.removeEventListener('popstate', sync);
+      abortAll();
+    };
+  }, [load, startNew, abortAll]);
+
+  /** A conexão pode ter caído depois de o servidor salvar: se a conversa está na lista, ela existe. */
+  async function recoverAddress(conversationId: string) {
+    const items = await refreshList();
+    if (shown.current === conversationId && items?.some((c) => c.id === conversationId)) {
+      writeConversationUrl(conversationId, 'replace');
     }
   }
 
-  const busy = () => controller.current !== null && !controller.current.signal.aborted;
+  async function run(id: string, question: string) {
+    const current = new AbortController();
+    stream.current = current;
+    const conversationId = state.conversationId;
+    try {
+      await streamChat({ conversation_id: conversationId, turn_id: id, question }, current.signal, (event) =>
+        dispatch({ type: 'EVENT', id, event }),
+      );
+      dispatch({ type: 'DONE', id });
+      writeConversationUrl(conversationId, 'replace');
+      void refreshList();
+    } catch (error) {
+      if (!current.signal.aborted) {
+        const code = error instanceof ApiError ? error.code : 'UNKNOWN';
+        dispatch({ type: 'FAIL', id, code });
+        if (code === 'INCOMPLETE' || code === 'NETWORK') void recoverAddress(conversationId);
+      }
+    } finally {
+      if (stream.current === current) stream.current = null;
+    }
+  }
+
+  const busy = () => state.view !== 'ready' || (stream.current !== null && !stream.current.signal.aborted);
+
+  function stop() {
+    stream.current?.abort();
+    dispatch({ type: 'STOP' });
+  }
 
   return {
-    turns: state.turns,
+    ...state,
     responding: state.turns.some((t) => t.status === 'streaming'),
-    /** false quando a pergunta não foi enviada (vazia ou já há resposta em andamento). */
+    /** false quando a pergunta não foi enviada (vazia, conversa não aberta ou já há resposta em andamento). */
     ask(text: string): boolean {
       const question = text.trim();
       if (!question || busy()) return false;
       const id = newId();
       dispatch({ type: 'ASK', id, question });
-      void run(id, question, state.turns);
+      void run(id, question);
       return true;
     },
     retry(id: string) {
-      const index = state.turns.findIndex((t) => t.id === id);
-      if (index < 0 || busy()) return;
+      const turn = state.turns.find((t) => t.id === id);
+      if (!turn || busy()) return;
       dispatch({ type: 'RETRY', id });
-      void run(id, state.turns[index].question, state.turns.slice(0, index));
+      void run(id, turn.question);
     },
-    stop() {
-      controller.current?.abort();
-      dispatch({ type: 'STOP' });
+    stop,
+    isOpen: (id: string) => shown.current === id,
+    open(id: string) {
+      // Escolher a que já está aberta não interrompe a resposta dela.
+      if (id === state.conversationId && state.view !== 'error') return;
+      writeConversationUrl(id, 'push');
+      void load(id);
     },
-    reset() {
-      controller.current?.abort();
-      dispatch({ type: 'RESET', conversationId: newId() });
+    reset(mode: 'push' | 'replace' = 'push') {
+      writeConversationUrl(null, mode);
+      startNew();
     },
   };
 }
