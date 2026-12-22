@@ -15,6 +15,9 @@ from app.services.llm import Llm, LlmError, ToolCall
 from app.services.lore import search_passages
 
 MAX_SEARCH_ROUNDS = 4
+# Começo da marcação interna do modelo (`<｜DSML｜ calls>`), que às vezes vaza no texto.
+MARKUP = "<｜"
+CITATION = r"\[\d+(?:, ?\d+)*\]"
 PASSAGES_PER_SEARCH = 8
 
 SYSTEM_PROMPT = """\
@@ -101,7 +104,7 @@ async def answer(
         if last_round:
             # Só com tool_choice "none" o modelo escreve a busca como texto.
             messages.append({"role": "system", "content": LAST_ROUND_PROMPT})
-        round_text = ""
+        round_text = held = ""
         calls: list[ToolCall] = []
         stream = llm.stream(
             conversation_id,
@@ -113,14 +116,27 @@ async def answer(
             async for part in parts:
                 if isinstance(part, ToolCall):
                     calls.append(part)
-                else:
+                    continue
+                part = held + part
+                if MARKUP in part:
+                    raise LlmError("busca escrita como texto")
+                # Um "<" no fim espera o próximo pedaço: pode ser o começo da marcação.
+                held = "<" if part.endswith("<") else ""
+                part = part.removesuffix("<")
+                if part:
                     round_text += part
                     yield Delta(part)
+        if held:
+            round_text += held
+            yield Delta(held)
         text += round_text
         if last_round or not calls:
             break
 
         queries = [_query_of(call) for call in calls]
+        if round_text.strip() and not any(queries):
+            # Sem `searching`, o cliente não teria como descartar o rascunho.
+            raise LlmError("rascunho seguido só de buscas inválidas")
         messages.append(
             {
                 "role": "assistant",
@@ -139,17 +155,18 @@ async def answer(
                 result = await _search(db, query, passages)
             messages.append({"role": "tool", "tool_call_id": call.id, "content": result})
 
-    if not text.strip() or "<｜" in text:
-        raise LlmError("resposta vazia ou com busca escrita como texto")
-    cited = {int(number) for number in re.findall(r"\[(\d{1,4})\]", text)}
-    yield Sources({n: p for n, p in enumerate(passages.values(), start=1) if n in cited})
+    if not text.strip():
+        raise LlmError("resposta vazia")
+    cited = {number for group in re.findall(CITATION, text) for number in re.findall(r"\d+", group)}
+    yield Sources({n: p for n, p in enumerate(passages.values(), start=1) if str(n) in cited})
 
 
 def _without_citations(message: dict[str, str]) -> dict[str, str]:
     """Os números só valem dentro de cada resposta."""
     if message["role"] != "assistant":
         return message
-    return message | {"content": re.sub(r"\s*\[\d+\]", "", message["content"])}
+    content = re.sub(f" ?{CITATION}", "", message["content"])
+    return message | {"content": content if content.strip() else "(only citations)"}
 
 
 def _query_of(call: ToolCall) -> str | None:

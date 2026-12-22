@@ -1,5 +1,6 @@
 """Cliente do provedor de IA (formato OpenAI chat/completions, em streaming)."""
 
+import asyncio
 from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
 from typing import Any
@@ -10,6 +11,9 @@ from pydantic import BaseModel, SecretStr, ValidationError
 URL = "https://opencode.ai/inference/go/openai/v1/chat/completions"
 # O de leitura vale entre dois pedaços da resposta, não para a resposta inteira.
 TIMEOUT = httpx.Timeout(60, connect=10)
+TOTAL_TIMEOUT_S = 120.0
+
+LIMIT_CODES = (402, 429, "402", "429", "rate_limit_exceeded", "insufficient_quota")
 
 
 class LlmError(Exception):
@@ -63,30 +67,40 @@ class Llm:
         self, session: str, messages: list[dict[str, Any]], **options: Any
     ) -> AsyncGenerator[str | ToolCall]:
         """Pedaços do texto, na ordem, e depois as tool calls já montadas."""
+        request = self.http.build_request(
+            "POST",
+            URL,
+            headers={
+                "Authorization": f"Bearer {self.api_key.get_secret_value()}",
+                "User-Agent": "hollow-knight-lore-explore/0.1",
+                "x-opencode-session": session,
+            },
+            json={"model": self.model, "messages": messages, "stream": True, **options},
+        )
+        # O prazo envolve só cada espera, nunca um yield: num yield, ele cancelaria quem consome.
+        deadline = asyncio.get_running_loop().time() + TOTAL_TIMEOUT_S
         try:
-            async with self.http.stream(
-                "POST",
-                URL,
-                headers={
-                    "Authorization": f"Bearer {self.api_key.get_secret_value()}",
-                    "User-Agent": "hollow-knight-lore-explore/0.1",
-                    "x-opencode-session": session,
-                },
-                json={"model": self.model, "messages": messages, "stream": True, **options},
-            ) as response:
+            async with asyncio.timeout_at(deadline):
+                response = await self.http.send(request, stream=True)
+            try:
                 if response.status_code != 200:
-                    await response.aread()
+                    async with asyncio.timeout_at(deadline):
+                        await response.aread()
                     raise self._error(response.status_code, response.text)
-                async for part in self._read(response):
+                async for part in self._read(response, deadline):
                     yield part
-        except (httpx.HTTPError, ValidationError) as exc:
+            finally:
+                await response.aclose()
+        except (httpx.HTTPError, ValidationError, TimeoutError) as exc:
             # Sem a mensagem nem a causa: podem trazer o header com a chave.
             raise LlmError(type(exc).__name__) from None
 
-    async def _read(self, response: httpx.Response) -> AsyncIterator[str | ToolCall]:
+    async def _read(
+        self, response: httpx.Response, deadline: float
+    ) -> AsyncIterator[str | ToolCall]:
         calls: dict[int, ToolCall] = {}
         finish_reason = None
-        async for data in _sse_data(response):
+        async for data in _sse_data(response, deadline):
             if data == b"[DONE]":
                 break
             chunk = _Chunk.model_validate_json(data)
@@ -109,7 +123,7 @@ class Llm:
 
     def _error(self, code: object, detail: str) -> LlmError:
         detail = detail.replace(self.api_key.get_secret_value(), "***")[:500]
-        return (LlmLimitError if code in (402, 429) else LlmError)(f"{code}: {detail}")
+        return (LlmLimitError if code in LIMIT_CODES else LlmError)(f"{code}: {detail}")
 
 
 def create_llm(api_key: SecretStr | None, model: str | None) -> Llm | None:
@@ -118,10 +132,15 @@ def create_llm(api_key: SecretStr | None, model: str | None) -> Llm | None:
     return Llm(httpx.AsyncClient(timeout=TIMEOUT), api_key, model)
 
 
-async def _sse_data(response: httpx.Response) -> AsyncIterator[bytes]:
+async def _sse_data(response: httpx.Response, deadline: float) -> AsyncIterator[bytes]:
     # aiter_lines também quebraria em U+2028, que pode vir dentro do JSON.
     buffer = b""
-    async for piece in response.aiter_bytes():
+    pieces = response.aiter_bytes()
+    while True:
+        async with asyncio.timeout_at(deadline):
+            piece = await anext(pieces, None)
+        if piece is None:
+            return
         *lines, buffer = (buffer + piece).split(b"\n")
         for line in lines:
             if line.startswith(b"data:"):
