@@ -101,7 +101,7 @@ Códigos do evento `error`:
 - `LLM_ERROR`: qualquer outra falha
 
 Regras:
-- O texto é puro, sem Markdown, com parágrafos separados por linha em branco. Fontes são citadas como `[1]`; várias ficam `[1][3]`.
+- O texto é puro, sem Markdown, com parágrafos separados por linha em branco. Fontes são citadas como `[1]`; várias ficam `[1][3]`. A IA às vezes escreve `[1, 3]`: o cliente trata como `[1][3]`.
 - `sources` traz só as fontes citadas no texto, em ordem de `number`. Pode ser `[]`, e os números podem ter saltos.
 - Os números valem só dentro da própria resposta.
 - Se chegar um `searching` depois de algum `delta`, o cliente descarta o texto recebido até ali: era um rascunho.
