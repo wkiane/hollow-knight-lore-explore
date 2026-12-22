@@ -28,7 +28,6 @@ class Row:
     input_tokens: int
     output_tokens: int
     allowance: float | None
-    list_cost: float | None
 
 
 def summarize(run: Run) -> list[Row]:
@@ -58,7 +57,6 @@ def _row(model: str, results: list[Result]) -> Row:
         input_tokens=int(_total(usage, "prompt_tokens") or 0),
         output_tokens=int(_total(usage, "completion_tokens") or 0),
         allowance=opencode_total(usage, "allowance"),
-        list_cost=opencode_total(usage, "list_cost"),
     )
 
 
@@ -145,6 +143,7 @@ h2 { margin: 48px 0 4px; } h3, h4 { margin: 0 0 8px; } h4 { margin-top: 16px; fo
 table { border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 8px 12px; border-bottom: 1px solid var(--line);
   white-space: nowrap; font-variant-numeric: tabular-nums; }
+th { white-space: normal; vertical-align: bottom; }
 .answers { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(320px, 1fr);
   gap: 16px; margin-top: 16px; }
 article { background: var(--card); border: 1px solid var(--line); border-radius: 8px;

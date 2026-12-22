@@ -76,7 +76,8 @@ async def run_evals(
     for model, why in run.failed_models.items():
         print(f"{model} fica de fora: {why}")
     total = (len(run.models) - len(run.failed_models)) * len(run.questions) * run.repeat
-    print(f"{total} respostas e {total if run.judge else 0} julgamentos (juiz: {run.judge})")
+    judgings = f"{total} julgamentos (juiz: {run.judge})" if run.judge else "nenhum julgamento"
+    print(f"{total} respostas e {judgings}")
     slots = asyncio.Semaphore(CONCURRENCY)
     done = count(1)
 
