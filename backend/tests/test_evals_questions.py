@@ -107,7 +107,7 @@ def test_ate_tres_paragrafos() -> None:
         ("A Hornet (Hornet) luta", False),
         ("o Troupe Master Grimm (troupe master grimm)", False),
         ("o Vazio (Void)", True),
-        ("Lord (or)", True),
+        ("Senhor (or)", True),
         ("(Hornet) luta", True),
     ],
 )
