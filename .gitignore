@@ -1,0 +1,14 @@
+node_modules/
+dist/
+build/
+.env
+.env.*
+!.env.example
+__pycache__/
+.venv/
+.claude/worktrees/
+.claude/settings.local.json
+*.tsbuildinfo
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
