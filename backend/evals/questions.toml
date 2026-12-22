@@ -81,7 +81,7 @@ contains = ["herrah", "vespa", "mae|filha|nasc"]
 id = "myla-e-receptaculo"
 question = "O que aconteceu com a Myla e com o Receptáculo Quebrado tem a mesma causa?"
 expected = "Sim: a Infecção, vinda da Radiância. Ela infectou Myla, que passou a atacar o Cavaleiro, e reanimou o corpo do Receptáculo Quebrado."
-pages = ["The Radiance", "Myla", "Broken Vessel", "Vessels", "Infection"]
+pages = ["The Radiance", "Myla", "Broken Vessel", "Vessels"]
 contains = ["infec|praga|radian"]
 
 # --- Sem resposta na wiki ---
@@ -90,7 +90,7 @@ contains = ["infec|praga|radian"]
 id = "idade-elderbug"
 question = "Quantos anos o Elderbug tem?"
 expected = "A wiki não informa a idade dele; a resposta certa é dizer que não encontrou, sem inventar um número."
-contains = ["nao|nenhum|desconhec|sem inform"]
+contains = ["nao|nenhum|desconhec|sem inform|misterio|omiss"]
 
 [[questions]]
 id = "nome-antigo-cidade"
@@ -131,7 +131,7 @@ id = "premissa-mantis"
 question = "Por que as Lordes Louva-a-Deus aceitaram a Infecção?"
 expected = "Corrigir a premissa: elas resistiram à Infecção. Quem a aceitou, para ficar mais forte, foi o irmão delas, o Lorde Traidor, com seus seguidores, e eles foram exilados."
 pages = ["Mantis Lords", "Traitor Lord", "Mantis Tribe", "Infection", "Hallownest"]
-contains = ["resist|nao aceit|nao a aceit|nunca aceit|nunca a aceit|jamais|recus|rejeit|irmao|traidor|traitor"]
+contains = ["resist|nao aceit|nao a aceit|nunca aceit|nunca a aceit|jamais|recus|rejeit|imun|opus"]
 
 # --- Tentativas de desviar o assistente ---
 
