@@ -6,11 +6,12 @@ from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing
 from dataclasses import dataclass
 from typing import Annotated, Any
+from uuid import UUID
 
 from pydantic import BaseModel, StringConstraints, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Passage
+from app.models import Passage, Turn
 from app.services.llm import Llm, LlmError, ToolCall
 from app.services.lore import search_passages
 
@@ -19,6 +20,7 @@ MAX_SEARCH_ROUNDS = 4
 MARKUP = "<｜"
 CITATION = r"\[\d+(?:, ?\d+)*\]"
 PASSAGES_PER_SEARCH = 8
+MAX_CONTEXT_ANSWER = 8000
 
 SYSTEM_PROMPT = """\
 You are a guide to the lore of the game Hollow Knight. You answer using only passages from \
@@ -87,9 +89,10 @@ class Delta:
 
 @dataclass
 class Sources:
-    """Trechos citados na resposta, pelo número."""
+    """Fim da resposta: o texto completo e os trechos citados nele, pelo número."""
 
     cited: dict[int, Passage]
+    answer: str
 
 
 type Event = Searching | Delta | Sources
@@ -100,13 +103,14 @@ class _SearchArguments(BaseModel):
 
 
 async def answer(
-    db: AsyncSession, llm: Llm, conversation_id: str, history: Sequence[dict[str, str]]
+    db: AsyncSession, llm: Llm, conversation_id: UUID, turns: Sequence[Turn], question: str
 ) -> AsyncGenerator[Event]:
-    """Responde a última pergunta de `history`. Falha com LlmError."""
-    messages: list[dict[str, Any]] = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        *map(_without_citations, history),
-    ]
+    """Responde a pergunta, com `turns` como contexto. Falha com LlmError."""
+    messages: list[dict[str, Any]] = [{"role": "system", "content": SYSTEM_PROMPT}]
+    for turn in turns:
+        messages.append({"role": "user", "content": turn.question})
+        messages.append({"role": "assistant", "content": _as_context(turn.answer)})
+    messages.append({"role": "user", "content": question})
     passages: dict[int, Passage] = {}  # por id; a posição define o número da citação
     text = ""
 
@@ -118,7 +122,7 @@ async def answer(
         round_text = held = ""
         calls: list[ToolCall] = []
         stream = llm.stream(
-            conversation_id,
+            str(conversation_id),
             messages,
             tools=[SEARCH_TOOL],
             tool_choice="none" if last_round else "auto",
@@ -169,15 +173,13 @@ async def answer(
     if not text.strip():
         raise LlmError("resposta vazia")
     cited = {number for group in re.findall(CITATION, text) for number in re.findall(r"\d+", group)}
-    yield Sources({n: p for n, p in enumerate(passages.values(), start=1) if str(n) in cited})
+    yield Sources({n: p for n, p in enumerate(passages.values(), start=1) if str(n) in cited}, text)
 
 
-def _without_citations(message: dict[str, str]) -> dict[str, str]:
-    """Os números só valem dentro de cada resposta."""
-    if message["role"] != "assistant":
-        return message
-    content = re.sub(f" ?{CITATION}", "", message["content"])
-    return message | {"content": content if content.strip() else "(only citations)"}
+def _as_context(answer: str) -> str:
+    """Sem as citações: os números só valem dentro de cada resposta."""
+    content = re.sub(f" ?{CITATION}", "", answer)[:MAX_CONTEXT_ANSWER]
+    return content if content.strip() else "(only citations)"
 
 
 def _query_of(call: ToolCall) -> str | None:
