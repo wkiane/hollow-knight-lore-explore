@@ -6,13 +6,13 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from sqlalchemy import delete, event, func, select
+from sqlalchemy import delete, event, func, select, text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.config import Settings
 from app.database import get_session
 from app.main import create_app
-from app.models import Conversation, Turn
+from app.models import Conversation, Turn, Usage
 from app.services.conversations import (
     ConversationDeletedError,
     TurnConflictError,
@@ -34,6 +34,7 @@ SOURCE = {
     "url": "https://hollowknight.wiki/w/X",
     "revision_id": 1,
 }
+USAGE: Usage = {"input_tokens": 4210, "output_tokens": 312}
 
 
 async def save(
@@ -44,9 +45,12 @@ async def save(
     answer: str = "Um Wyrm [1].",
     sources: list[dict[str, Any]] | None = None,
     created_at: datetime | None = None,
+    usage: Usage | None = None,
 ) -> UUID:
     turn_id = turn_id or uuid4()
-    await save_turn(db, conversation_id, turn_id, question, answer, sources or [], created_at)
+    await save_turn(
+        db, conversation_id, turn_id, question, answer, sources or [], created_at, usage
+    )
     return turn_id
 
 
@@ -93,6 +97,26 @@ async def test_mesmo_turno_substitui_e_mantem_a_posicao(db: AsyncSession) -> Non
     _, turns = await saved(db, conversation_id)
     assert [turn.id for turn in turns] == [first, second]
     assert (turns[0].question, turns[0].answer, turns[0].sources) == ("outra", "nova", [])
+
+
+@pytest.mark.parametrize("new", [{"input_tokens": 0, "output_tokens": 7}, None])
+async def test_mesmo_turno_substitui_o_consumo(db: AsyncSession, new: Usage | None) -> None:
+    conversation_id = uuid4()
+    turn_id = await save(db, conversation_id, usage=USAGE)
+    _, [turn] = await saved(db, conversation_id)
+    assert turn.usage == USAGE
+
+    await save(db, conversation_id, turn_id, usage=new)
+
+    db.expire_all()
+    _, [turn] = await saved(db, conversation_id)
+    assert turn.usage == new
+
+
+async def test_sem_consumo_grava_null_do_sql_como_nos_turnos_antigos(db: AsyncSession) -> None:
+    turn_id = await save(db, uuid4())
+
+    assert await db.scalar(select(Turn.usage.is_(None)).where(Turn.id == turn_id)) is True
 
 
 async def test_turno_de_outra_conversa_nao_e_alterado_nem_cria_conversa(db: AsyncSession) -> None:
@@ -266,8 +290,16 @@ async def test_get_conversation_no_formato_do_contrato(
     client: httpx.AsyncClient, db: AsyncSession
 ) -> None:
     conversation_id = uuid4()
-    first = await save(db, conversation_id, sources=[SOURCE])
-    second = await save(db, conversation_id, question="E a filha?", answer="Hornet.")
+    first = await save(db, conversation_id, sources=[SOURCE], usage=USAGE)
+    second = uuid4()
+    # Como os turnos de antes da coluna `usage`: o INSERT não a menciona.
+    await db.execute(
+        text(
+            "INSERT INTO turns (id, conversation_id, question, answer, sources)"
+            " VALUES (:id, :conversation_id, 'E a filha?', 'Hornet.', '[]')"
+        ),
+        {"id": second, "conversation_id": conversation_id},
+    )
 
     response = await client.get(f"/api/conversations/{conversation_id}")
 
@@ -287,8 +319,15 @@ async def test_get_conversation_no_formato_do_contrato(
                 "question": "Quem é o Rei Pálido?",
                 "answer": "Um Wyrm [1].",
                 "sources": [SOURCE],
+                "usage": USAGE,
             },
-            {"id": str(second), "question": "E a filha?", "answer": "Hornet.", "sources": []},
+            {
+                "id": str(second),
+                "question": "E a filha?",
+                "answer": "Hornet.",
+                "sources": [],
+                "usage": None,
+            },
         ],
     }
 
