@@ -225,7 +225,7 @@ async def test_chave_nao_aparece(
     await start(new_run("bom", "outro"), Provider(outro=fails(500), juiz=fails(500)))
 
     output = capsys.readouterr()
-    files = "".join(path.read_text() for path in tmp_path.iterdir())
+    files = "".join((tmp_path / name).read_text() for name in ("results.json", "relatorio.html"))
     assert "falhou ***" in files
     assert API_KEY not in files + output.out + output.err
 

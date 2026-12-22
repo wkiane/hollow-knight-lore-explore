@@ -81,7 +81,7 @@ class Run(BaseModel):
     started_at: str
     models: list[str]
     judge: str | None
-    repeat: int
+    repeat: Annotated[int, Field(ge=1)]
     questions: list[Question]
     results: list[Result] = []
     # Modelo que não pôde ser avaliado, e por quê.
