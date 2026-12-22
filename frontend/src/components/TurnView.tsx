@@ -1,0 +1,64 @@
+import type { Turn } from '../types/chat';
+import AnswerText from './AnswerText';
+import SourceList from './SourceList';
+import TurnError from './TurnError';
+
+type TurnViewProps = {
+  turn: Turn;
+  /** Só o último turno pode ser reenviado. */
+  onRetry?: () => void;
+};
+
+export default function TurnView({ turn, onRetry }: TurnViewProps) {
+  const streaming = turn.status === 'streaming';
+
+  function showSource(number: number) {
+    const details = document.getElementById(`source-${turn.id}-${number}`) as HTMLDetailsElement;
+    details.open = true;
+    details.querySelector('summary')!.focus({ preventScroll: true });
+    details.closest('li')!.scrollIntoView?.({ block: 'center' });
+  }
+
+  return (
+    <li>
+      <h2 className="border-l-2 border-lumen pl-4 text-xl leading-snug whitespace-pre-wrap text-lumen italic wrap-anywhere">
+        <span className="sr-only">Você perguntou: </span>
+        {turn.question}
+      </h2>
+
+      <div className="mt-5" aria-busy={streaming}>
+        <AnswerText text={turn.answer} sources={turn.sources} onCite={showSource} />
+
+        {streaming && (
+          <p className="mt-3 flex items-center gap-3 text-mist">
+            <span className="lumafly" aria-hidden="true" />
+            {turn.searching ? (
+              <span>
+                Buscando na wiki: <span lang="en">{turn.searching}</span>
+              </span>
+            ) : (
+              !turn.answer && <span>Pensando…</span>
+            )}
+          </p>
+        )}
+
+        {turn.status === 'stopped' && (
+          <p className="mt-3 text-mist">
+            Resposta interrompida.{' '}
+            {onRetry && (
+              <button type="button" onClick={onRetry} className="text-lumen underline underline-offset-4">
+                Tentar de novo
+              </button>
+            )}
+          </p>
+        )}
+
+        {turn.status === 'error' && <TurnError code={turn.errorCode} onRetry={onRetry} />}
+      </div>
+
+      {turn.license && turn.sources.length > 0 && (
+        <SourceList turnId={turn.id} sources={turn.sources} license={turn.license} />
+      )}
+    </li>
+  );
+}
