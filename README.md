@@ -12,11 +12,20 @@ A tela `/` (http://localhost:5180) é o chat:
 - A resposta chega aos poucos. Antes dela, a tela mostra o que a IA está buscando.
 - Os números no texto são citações. Clique em um para abrir o trecho usado.
 - A lista de fontes traz o link da página na wiki, o trecho em inglês e a licença.
-- "Parar" interrompe a resposta. "Tentar de novo" aparece na última pergunta, se ela falhou ou foi interrompida. "Nova conversa" limpa a tela.
+- "Parar" interrompe a resposta. "Tentar de novo" aparece na última pergunta, se ela falhou ou foi interrompida. "Nova conversa" começa outra; as salvas continuam na lista.
 
-A conversa não é salva no servidor. Ela some ao recarregar a página. A cada pergunta, o navegador manda o histórico à API, que o repassa ao provedor da IA.
+## Conversas salvas
 
-A API tem os endpoints `POST /api/chat` (resposta em streaming, por SSE), `GET /api/search` e `GET /api/health`.
+As conversas ficam no Postgres.
+
+- A lista fica no painel lateral. No celular, o botão "Conversas" abre uma gaveta.
+- Clique em uma conversa para reabrir e continuar.
+- O ícone de lixeira apaga a conversa, depois de uma confirmação. Não tem volta.
+- Cada conversa salva tem o endereço `/?c=<id>`. Recarregar a página não a perde.
+
+Só respostas completas são salvas. Resposta com erro ou interrompida some ao recarregar. Detalhes em [docs/conversas.md](docs/conversas.md).
+
+A API tem os endpoints `POST /api/chat` (resposta em streaming, por SSE), `GET /api/conversations`, `GET /api/conversations/{id}`, `DELETE /api/conversations/{id}`, `GET /api/search` e `GET /api/health`.
 
 ## Estrutura
 
@@ -30,6 +39,16 @@ A API tem os endpoints `POST /api/chat` (resposta em streaming, por SSE), `GET /
 - Postgres rodando no container `postgres` (porta 5432). Bancos: `hollow_knight_lore_explore` (dev) e `hollow_knight_lore_explore_test` (testes).
 - Redis rodando no container `redis` (porta 6379).
 - Uma chave do [OpenCode Go](https://opencode.ai/), o provedor da IA do chat.
+
+Os dois bancos precisam existir. Para criar (só na primeira vez):
+
+```bash
+docker start postgres redis
+docker exec postgres createdb -U postgres hollow_knight_lore_explore
+docker exec postgres createdb -U postgres hollow_knight_lore_explore_test
+```
+
+Se o banco já existe, o `createdb` só avisa com um erro e não mexe nele.
 
 ## Como subir
 
@@ -62,11 +81,15 @@ A API tem os endpoints `POST /api/chat` (resposta em streaming, por SSE), `GET /
 
    Sem `OPENCODE_API_KEY` ou `LLM_MODEL`, a API sobe normalmente e só o chat responde 503. A URL do provedor é a do OpenCode Go e está fixa em `backend/app/services/llm.py`.
 
-2. Importe os textos da wiki. **Sem este passo o chat não tem o que citar.** Ele também cria a tabela no banco de dev.
+2. Importe os textos da wiki. **Sem este passo o chat não tem o que citar.** Ele também cria as tabelas no banco de dev.
 
    1. Em [Special:Export](https://hollowknight.wiki/w/Special:Export), exporte as páginas desejadas, só com a revisão atual.
-   2. Salve os `.xml` em `backend/data/raw/`.
-   3. Na raiz, carregue no banco (rodar de novo substitui tudo, sem duplicar):
+   2. Salve os `.xml` em `backend/data/raw/`. A pasta não vem no clone. Na raiz, crie com:
+
+      ```bash
+      mkdir -p backend/data/raw
+      ```
+   3. Na raiz, carregue no banco (rodar de novo substitui todos os trechos, sem duplicar; as conversas ficam):
 
       ```bash
       make services
@@ -79,15 +102,18 @@ A API tem os endpoints `POST /api/chat` (resposta em streaming, por SSE), `GET /
    make dev
    ```
 
-   O comando liga os containers Postgres e Redis, instala as dependências que faltarem e sobe a API (http://localhost:3100) e o frontend (http://localhost:5180) juntos. Ctrl+C para os dois; se um cair, o outro também para. Se a porta 3100 ou 5180 já estiver em uso, ele avisa e não sobe.
+   O comando liga os containers Postgres e Redis, espera o Postgres responder, instala as dependências que faltarem, aplica as migrations no banco de dev e sobe a API (http://localhost:3100) e o frontend (http://localhost:5180) juntos. Ctrl+C para os dois; se um cair, o outro também para. Se a porta 3100 ou 5180 já estiver em uso, ele avisa e não sobe.
 
    Alternativa, em dois terminais:
 
    ```bash
    docker start postgres redis   # ou: make services
-   cd backend && make run                   # API
-   cd frontend && npm install && npm run dev  # frontend
+   (cd backend && make migrate-up)              # cria ou atualiza as tabelas
+   (cd backend && make run)                     # terminal 1: API
+   (cd frontend && npm install && npm run dev)  # terminal 2: frontend
    ```
+
+   O `make run` não aplica migrations. Rode `make migrate-up` antes, também depois de atualizar o código.
 
    A API sobe mesmo com o Postgres fora do ar; nesse caso `/api/health` responde 503. Para apontar o frontend para outra API, copie `frontend/.env.example` para `frontend/.env` e ajuste `VITE_API_URL` (padrão `http://localhost:3100/api`).
 
@@ -119,13 +145,16 @@ Primeiro vêm os trechos com todos os termos. Se nenhum tiver todos, vêm os que
 - Chat responde 503 (a tela diz que a IA não está configurada): falta `OPENCODE_API_KEY` ou `LLM_MODEL` no `backend/.env`. Preencha e reinicie a API.
 - Chat falha com 401 no log, mesmo com o `.env` certo: há outra `OPENCODE_API_KEY` no ambiente do shell (ex.: `~/.bashrc`). Se a API sobe sem o `make`, a variável de ambiente vence o `.env`. Use `make dev` (na raiz) ou `make run` (em `backend/`), que usam a do `.env`.
 - Chat falha e o banco é novo: faltou importar os textos (passo 2).
-- Seu `backend/.env` é anterior à troca de portas: mude `APP_PORT` para `3100` e `CORS_ORIGINS` para `http://localhost:5180`.
+- Seus `.env` são anteriores à troca de portas: no `backend/.env`, mude `APP_PORT` para `3100` e `CORS_ORIGINS` para `http://localhost:5180`. Se você tem um `frontend/.env`, mude `VITE_API_URL` para `http://localhost:3100/api`.
+- A tela diz "Não deu para carregar as conversas": confira se a API está no ar. Se você subiu com `make run`, rode `make migrate-up` em `backend/`.
 - "Porta já em uso" no `make dev`: pare o processo antigo. Descubra qual é com `ss -ltnp | grep :5180` (ou `:3100`).
 
 ## Limitações
 
 - A IA pode errar detalhes. Confira nas fontes.
-- A API não tem login nem limite de uso. Se for publicada, qualquer visitante pode gastar a cota da sua chave.
+- Não há login. Quem acessa o app vê todas as conversas e pode apagá-las.
+- A API não tem limite de uso. Se for publicada, qualquer visitante pode gastar a cota da sua chave.
+- A lista mostra as 100 conversas atualizadas mais recentemente.
 
 ## Como testar
 
