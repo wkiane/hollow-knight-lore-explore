@@ -67,25 +67,20 @@ Regras:
 
 ### POST /chat
 
-Responde uma pergunta sobre a lore com IA, só com base nos trechos da wiki. A resposta vem em streaming. Sem autenticação. O servidor não guarda a conversa: o cliente manda o histórico a cada pergunta.
+Responde uma pergunta sobre a lore com IA, só com base nos trechos da wiki. A resposta vem em streaming. Sem autenticação. O servidor guarda a conversa e usa os turnos anteriores como contexto.
 
 Request:
 ```json
 {
-  "conversation_id": "UUID, obrigatório, o mesmo durante toda a conversa",
-  "messages": [
-    { "role": "user", "content": "Quem é o Rei Pálido?" },
-    { "role": "assistant", "content": "É o governante de Hallownest [1]." },
-    { "role": "user", "content": "E a filha dele?" }
-  ]
+  "conversation_id": "UUID, obrigatório, gerado pelo cliente; o mesmo durante toda a conversa",
+  "turn_id": "UUID, obrigatório, gerado pelo cliente; um por pergunta, repetido ao tentar de novo",
+  "question": "string, obrigatório, 1 a 1000 caracteres sem contar espaços nas pontas"
 }
 ```
 
-- `messages`: obrigatório, 1 a 20 itens, alternando `user` e `assistant`; o primeiro e o último são `user`
-- `content`: obrigatório, sem contar espaços nas pontas: 1 a 1000 caracteres em `user`, 1 a 8000 em `assistant`
-
 Respostas:
 - `200`: `text/event-stream` (eventos abaixo)
+- `409` `CONFLICT`: o `turn_id` já existe em outra conversa
 - `422` `VALIDATION_ERROR`: corpo inválido
 - `503` `SERVICE_UNAVAILABLE`: IA não configurada no servidor
 
@@ -96,7 +91,7 @@ Eventos (`event:` com o nome, `data:` com JSON em uma linha):
 | `searching` | `{ "query": "Pale King" }` | a IA fez uma busca; 0 ou mais vezes |
 | `delta` | `{ "text": "É o gover" }` | pedaço da resposta, na ordem |
 | `sources` | `{ "license": {...}, "sources": [{ "number": 1, ... }] }` | uma vez, depois do último `delta` |
-| `done` | `{}` | fim com sucesso |
+| `done` | `{}` | fim com sucesso; o turno já está salvo |
 | `error` | `{ "error": { "code": "...", "message": "..." } }` | falha no meio; encerra o stream, sem `done` |
 
 `license` é igual à de `/search`. Cada item de `sources` tem `number` mais os campos de um resultado de `/search` (`id`, `page`, `section`, `text`, `url`, `revision_id`).
@@ -114,4 +109,57 @@ Regras:
 - A resposta vem no idioma da pergunta. Se os trechos não respondem, a IA diz que não encontrou.
 - Se o cliente desconectar, o servidor para de chamar a IA.
 - Linhas que começam com `:` são comentários de keep-alive (`: ping`); o cliente as ignora.
-- Uma resposta pode passar de 8000 caracteres; o cliente a corta em 8000 ao mandá-la no histórico.
+
+O que é salvo:
+- O turno (pergunta, resposta e fontes citadas) é salvo só quando a resposta termina bem, antes do `done`. Resposta com erro, interrompida ou com o cliente desconectado não é salva.
+- A conversa é criada junto com o primeiro turno salvo. O título é a primeira pergunta, com quebras de linha viradas em espaço, cortada em 80 caracteres (com `…` no fim se cortou).
+- Se o `turn_id` já está salvo nessa conversa, ele fica fora do contexto e a resposta nova o substitui, sem duplicar.
+- As fontes são copiadas para o turno: reimportar a wiki não altera conversas antigas.
+- A IA recebe no máximo os 9 turnos anteriores mais recentes, com cada resposta cortada em 8000 caracteres.
+
+### GET /conversations
+
+Lista as conversas salvas, da atualizada mais recentemente para a mais antiga, no máximo 100. Sem autenticação, sem parâmetros.
+
+Respostas:
+- `200`:
+  ```json
+  {
+    "conversations": [
+      { "id": "7b0c5a52-9d0e-4a53-8a3c-0f3f6f1f2a11", "title": "Quem é o Rei Pálido?", "updated_at": "2026-12-21T23:18:27Z" }
+    ]
+  }
+  ```
+
+`updated_at` é a hora do último turno salvo, em ISO 8601 com fuso.
+
+### GET /conversations/{id}
+
+Uma conversa com todos os turnos, do primeiro ao último.
+
+Respostas:
+- `200`:
+  ```json
+  {
+    "id": "7b0c5a52-9d0e-4a53-8a3c-0f3f6f1f2a11",
+    "title": "Quem é o Rei Pálido?",
+    "updated_at": "2026-12-21T23:18:27Z",
+    "license": { "name": "CC BY-SA 3.0", "url": "https://creativecommons.org/licenses/by-sa/3.0/" },
+    "turns": [
+      { "id": "UUID do turno", "question": "Quem é o Rei Pálido?", "answer": "É o governante de Hallownest [1].", "sources": [{ "number": 1 }] }
+    ]
+  }
+  ```
+- `404` `NOT_FOUND`: conversa não existe
+- `422` `VALIDATION_ERROR`: `id` não é UUID
+
+Os itens de `sources` têm o mesmo formato do evento `sources` de `POST /chat`.
+
+### DELETE /conversations/{id}
+
+Apaga a conversa e os turnos dela, sem volta.
+
+Respostas:
+- `204`: apagada, sem corpo
+- `404` `NOT_FOUND`: conversa não existe
+- `422` `VALIDATION_ERROR`: `id` não é UUID
