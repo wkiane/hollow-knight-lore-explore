@@ -114,6 +114,7 @@ O que é salvo:
 - O turno (pergunta, resposta e fontes citadas) é salvo só quando a resposta termina bem, antes do `done`. Resposta com erro, interrompida ou com o cliente desconectado não é salva.
 - A conversa é criada junto com o primeiro turno salvo. O título é a primeira pergunta, com quebras de linha viradas em espaço, cortada em 80 caracteres (com `…` no fim se cortou).
 - Se o `turn_id` já está salvo nessa conversa, ele fica fora do contexto e a resposta nova o substitui, sem duplicar.
+- Se a conversa já existia quando a pergunta chegou e foi apagada durante a resposta, o turno não é salvo e a conversa não volta: vem `error` `LLM_ERROR`, sem `done`.
 - As fontes são copiadas para o turno: reimportar a wiki não altera conversas antigas.
 - A IA recebe no máximo os 9 turnos anteriores mais recentes, com cada resposta cortada em 8000 caracteres.
 
