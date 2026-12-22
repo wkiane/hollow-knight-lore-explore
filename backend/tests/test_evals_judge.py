@@ -71,14 +71,69 @@ async def test_descarta_erro_que_nao_esta_na_resposta() -> None:
         {"quote": "os menina", "problem": "inventado"},
         {"quote": " ", "problem": "vazio"},
     ]
-    provider = FakeProvider(reply(language_errors=errors, unsupported=errors[1:2]))
+    provider = FakeProvider(reply(language=3, language_errors=errors))
 
     verdict, _ = await judge(provider.llm, QUESTION, RESULT)
 
     assert verdict is not None
     assert [e.quote for e in verdict.language_errors] == ["a FILHA do rei"]
-    assert verdict.unsupported == []
-    assert verdict.discarded == 3
+    assert verdict.discarded == 2
+
+
+@pytest.mark.parametrize(
+    ("answer", "quote"),
+    [
+        ("Ela disse “sem custo” e saiu", 'disse "sem custo" e'),
+        ('Ela disse "sem custo" e saiu', "disse “sem custo” e"),
+        ("O ‘Vazio’ d’água", "'Vazio' d'água"),
+        ('Ela disse "sem custo"', "disse 'sem custo'"),
+        ("Ela disse «sem custo»", 'disse "sem custo"'),
+    ],
+)
+async def test_aspas_diferentes_nao_descartam_erro_real(answer: str, quote: str) -> None:
+    errors = [{"quote": quote, "problem": "x"}]
+    provider = FakeProvider(reply(language=4, language_errors=errors, fidelity=5, unsupported=[]))
+
+    verdict, _ = await judge(provider.llm, QUESTION, RESULT.model_copy(update={"answer": answer}))
+
+    assert verdict is not None
+    assert verdict.discarded == 0
+
+
+INVENTED = [{"quote": "não está na resposta", "problem": "x"}]
+REAL = [{"quote": "gosta de chá", "problem": "x"}]
+MISMATCHED = {
+    "idioma baixo só com erro inventado": reply(language=2, language_errors=INVENTED),
+    "fidelidade baixa só com erro inventado": reply(fidelity=2, unsupported=INVENTED),
+    "idioma baixo sem lista": reply(language=4),
+    "idioma 5 com erro": reply(language_errors=REAL),
+    "fidelidade 5 com erro": reply(fidelity=5),
+}
+
+
+@pytest.mark.parametrize("mismatched", MISMATCHED.values(), ids=MISMATCHED.keys())
+async def test_nota_que_nao_combina_com_a_lista_e_formato_invalido(mismatched: str) -> None:
+    provider = FakeProvider(mismatched, reply())
+    verdict, error = await judge(provider.llm, QUESTION, RESULT)
+
+    assert verdict is not None
+    assert verdict.fidelity == 4
+    assert error is None
+
+    verdict, error = await judge(FakeProvider(mismatched, mismatched).llm, QUESTION, RESULT)
+
+    assert verdict is None
+    assert error is not None
+    assert "não combina" in error
+
+
+async def test_nota_5_com_erro_inventado_vale() -> None:
+    provider = FakeProvider(reply(language_errors=INVENTED))
+
+    verdict, _ = await judge(provider.llm, QUESTION, RESULT)
+
+    assert verdict is not None
+    assert (verdict.language, verdict.language_errors, verdict.discarded) == (5, [], 1)
 
 
 BROKEN = {
