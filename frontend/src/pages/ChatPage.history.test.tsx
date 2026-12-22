@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { sse, sseResponse } from '../test/sseResponse';
 import type { ChatRequest } from '../types/chat';
@@ -245,7 +245,8 @@ describe('conversas salvas', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Apagar a conversa "Alma"' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Apagar' }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Não deu para apagar');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não deu para confirmar a exclusão');
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Tentar de novo' })).toBeInTheDocument();
     expect(await item('Alma')).toBeInTheDocument();
   });
 
@@ -256,7 +257,7 @@ describe('conversas salvas', () => {
     });
     open();
 
-    expect(await screen.findByText('Não deu para carregar as conversas.')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Não deu para carregar as conversas.');
     await userEvent.type(field(), 'um{Enter}');
     expect(await screen.findByText('Nova resposta.')).toBeInTheDocument();
 
@@ -280,5 +281,103 @@ describe('conversas salvas', () => {
     await userEvent.click(within(drawer).getByRole('button', { name: /^Alma/ }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(await screen.findByText(/Resposta de Alma/)).toBeInTheDocument();
+  });
+
+  const askDelete = () => userEvent.click(screen.getByRole('button', { name: 'Apagar a conversa "Alma"' }));
+  const inDialog = (name: string) => within(screen.getByRole('dialog', { name: 'Apagar conversa' })).getByRole('button', { name });
+
+  it('não deixa dispensar o diálogo enquanto o DELETE está pendente', async () => {
+    const pending = deferred();
+    const { calls } = server({ [`DELETE /conversations/${A}`]: pending.handler });
+    open();
+    await item('Alma');
+    await askDelete();
+    await userEvent.click(inDialog('Apagar'));
+    const dialog = screen.getByRole<HTMLDialogElement>('dialog', { name: 'Apagar conversa' });
+
+    await userEvent.click(inDialog('Cancelar'));
+    await userEvent.click(dialog);
+    expect(fireEvent(dialog, new Event('cancel', { cancelable: true }))).toBe(false);
+    expect(fireEvent.keyDown(dialog, { key: 'Escape' })).toBe(false);
+    act(() => dialog.close()); // o que o Chrome faz no segundo Esc
+    await userEvent.click(inDialog('Apagando…'));
+    expect(dialog.open).toBe(true);
+    expect(calls('DELETE')).toHaveLength(1);
+
+    await pending.resolve(new Response(null, { status: 204 }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('o fim do DELETE não limpa a tela se outra conversa foi aberta', async () => {
+    const pending = deferred();
+    server({ [`DELETE /conversations/${A}`]: pending.handler });
+    open(`/?c=${B}`);
+    await screen.findByText(/Resposta de Besouros/);
+    await userEvent.click(await item('Alma'));
+    await screen.findByText(/Resposta de Alma/);
+    await askDelete();
+    await userEvent.click(inDialog('Apagar'));
+    act(() => window.history.back());
+    await screen.findByText(/Resposta de Besouros/);
+
+    await pending.resolve(new Response(null, { status: 204 }));
+    expect(screen.getByText(/Resposta de Besouros/)).toBeInTheDocument();
+    expect(address()).toBe(`?c=${B}`);
+  });
+
+  it('em tela estreita, apagar pela gaveta leva o foco a um controle visível e anuncia', async () => {
+    server();
+    open(`/?c=${A}`);
+    await screen.findByText(/Resposta de Alma/);
+    await userEvent.click(screen.getByRole('button', { name: 'Conversas' }));
+    const drawer = screen.getByRole('dialog', { name: 'Conversas salvas' });
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Apagar a conversa "Alma"' }));
+    await userEvent.click(inDialog('Apagar'));
+
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Conversas' })).toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Conversa apagada.'));
+  });
+
+  it('aceita o id em maiúsculas no endereço', async () => {
+    server();
+    open(`/?c=${A.toUpperCase()}`);
+    expect(await screen.findByText(/Resposta de Alma/)).toBeInTheDocument();
+    expect(await item('Alma')).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('atualiza a lista quando a conversa aberta já não existe', async () => {
+    let gone = false;
+    server({
+      'GET /conversations': () => json({ conversations: gone ? [] : [summary(A, 'Alma')] }),
+      [`GET /conversations/${A}`]: () => {
+        gone = true; // apagada em outra aba
+        return notFound();
+      },
+    });
+    open();
+    await userEvent.click(await item('Alma'));
+    expect(await screen.findByText(/Nenhuma conversa salva ainda/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['o stream cai', () => sseResponse(sse('delta', { text: 'Meio.' }))],
+    ['a rede falha', () => Promise.reject(new TypeError('rede'))],
+  ])('quando %s depois de salvar, grava o endereço e repete o turn_id', async (_, fail) => {
+    let id = '';
+    const { calls } = server({
+      'GET /conversations': () => json({ conversations: id ? [summary(id, 'um')] : [] }),
+      'POST /chat': (init) => {
+        id = (JSON.parse(init.body as string) as ChatRequest).conversation_id;
+        return fail();
+      },
+    });
+    open();
+    await userEvent.type(field(), 'um{Enter}');
+
+    await waitFor(() => expect(address()).toBe(`?c=${id}`));
+    expect(await item('um')).toHaveAttribute('aria-current', 'page');
+    await userEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
+    const [first, second] = calls('POST').map(([, init]) => (JSON.parse(init!.body as string) as ChatRequest).turn_id);
+    expect(second).toBe(first);
   });
 });

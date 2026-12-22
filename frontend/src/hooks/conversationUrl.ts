@@ -1,5 +1,5 @@
 /** Conversa aberta no endereço: `/?c=<uuid>`. */
-export const conversationInUrl = () => new URLSearchParams(window.location.search).get('c');
+export const conversationInUrl = () => new URLSearchParams(window.location.search).get('c')?.toLowerCase() ?? null;
 
 export function writeConversationUrl(id: string | null, mode: 'push' | 'replace') {
   if (conversationInUrl() === id) return;

@@ -30,6 +30,17 @@ describe('conversationService', () => {
     expect(fetch.mock.calls[0][1].method).toBe('DELETE');
   });
 
+  it('desiste do DELETE sem resposta depois de 15 s', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', (_url: string, init: RequestInit) =>
+      new Promise((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason))),
+    );
+    const failed = expect(deleteConversation('a')).rejects.toMatchObject({ name: 'AbortError' });
+    await vi.advanceTimersByTimeAsync(15_000);
+    await failed;
+    vi.useRealTimers();
+  });
+
   it.each([
     [404, 'NOT_FOUND'],
     [422, 'VALIDATION_ERROR'],

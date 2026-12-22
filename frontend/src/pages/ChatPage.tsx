@@ -32,15 +32,12 @@ export default function ChatPage() {
   const chat = useChat(list.refresh);
   const input = useRef<HTMLTextAreaElement>(null);
   const [panelOpen, setPanelOpen] = useState(false);
-  const [deleting, setDeleting] = useState<ConversationSummary | null>(null);
+  const [removal, setRemoval] = useState<{ target: ConversationSummary; status: 'idle' | 'pending' | 'failed' } | null>(null);
+  const [removedNotice, setRemovedNotice] = useState(false);
   const sidebar = useRef<HTMLElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
+  const opener = useRef<HTMLButtonElement>(null);
   const deleted = useRef(false);
-  // Quem está aberta quando o DELETE responde, e não quando foi pedido.
-  const openId = useRef(chat.conversationId);
-  useEffect(() => {
-    openId.current = chat.conversationId;
-  }, [chat.conversationId]);
 
   const last = chat.turns.at(-1);
   const started = chat.view !== 'ready' || chat.turns.length > 0;
@@ -64,16 +61,21 @@ export default function ChatPage() {
     return () => wide?.removeEventListener?.('change', close);
   }, []);
 
-  // O botão "Apagar" sumiu junto com a conversa: o foco vai para um lugar que existe.
+  // O botão "Apagar" sumiu junto com a conversa: o foco vai para um controle visível.
   // Roda depois de o diálogo fechar, porque efeitos do pai vêm depois dos filhos.
   useEffect(() => {
-    if (deleting || !deleted.current) return;
+    if (removal || !deleted.current) return;
     deleted.current = false;
-    const panel = panelOpen ? drawer.current : sidebar.current;
-    panel?.querySelector<HTMLButtonElement>('[data-new-conversation]')?.focus();
-  }, [deleting, panelOpen]);
+    const newIn = (panel: HTMLElement | null) => panel?.querySelector<HTMLButtonElement>('[data-new-conversation]');
+    // tela estreita com a gaveta fechada: a lista lateral está escondida
+    const wide = window.matchMedia?.('(min-width: 48rem)').matches;
+    (panelOpen ? newIn(drawer.current) : wide ? newIn(sidebar.current) : opener.current)?.focus();
+    // depois de o diálogo sair: atrás de um modal o leitor de tela não ouve
+    setTimeout(() => setRemovedNotice(true), 100);
+  }, [removal, panelOpen]);
 
   const ask = (question: string) => {
+    setRemovedNotice(false);
     follow();
     const sent = chat.ask(question);
     if (sent) focusInput();
@@ -81,21 +83,31 @@ export default function ChatPage() {
   };
 
   const startNew = () => {
+    setRemovedNotice(false);
     setPanelOpen(false);
     chat.reset();
     focusInput();
   };
 
-  async function confirmDelete(target: ConversationSummary) {
+  async function confirmDelete() {
+    if (!removal || removal.status === 'pending') return;
+    const { target } = removal;
+    setRemoval({ target, status: 'pending' });
     // Antes do DELETE: uma resposta que terminasse depois salvaria a conversa de novo.
-    if (target.id === openId.current) chat.stop();
-    await list.remove(target.id);
+    if (chat.isOpen(target.id)) chat.stop();
+    try {
+      await list.remove(target.id);
+    } catch {
+      setRemoval({ target, status: 'failed' });
+      return;
+    }
     deleted.current = true;
-    if (target.id === openId.current) {
+    // Só limpa a tela se a apagada ainda for a aberta (voltar/avançar pode ter trocado).
+    if (chat.isOpen(target.id)) {
       chat.reset('replace');
       setPanelOpen(false);
     }
-    setDeleting((current) => (current?.id === target.id ? null : current));
+    setRemoval(null);
   }
 
   const conversations = (
@@ -105,13 +117,27 @@ export default function ChatPage() {
       failed={list.failed}
       currentId={chat.conversationId}
       onSelect={(id) => {
+        setRemovedNotice(false);
         setPanelOpen(false);
         chat.open(id);
       }}
-      onDelete={setDeleting}
+      onDelete={(target) => {
+        setRemovedNotice(false);
+        setRemoval({ target, status: 'idle' });
+      }}
       onRetry={() => void list.refresh()}
     />
   );
+
+  const status = removedNotice
+    ? 'Conversa apagada.'
+    : chat.view !== 'ready'
+      ? VIEW_ANNOUNCEMENT[chat.view]
+      : !last
+        ? ''
+        : chat.live
+          ? announcement(last)
+          : 'Conversa aberta.';
 
   return (
     <div className="flex h-dvh font-serif text-pale">
@@ -123,6 +149,7 @@ export default function ChatPage() {
         <header className={`border-b border-mist/20 ${started ? '' : 'md:hidden'}`}>
           <div className="mx-auto flex max-w-2xl items-center justify-between gap-3 px-5 py-2.5">
             <button
+              ref={opener}
               type="button"
               onClick={() => setPanelOpen(true)}
               aria-haspopup="dialog"
@@ -203,27 +230,32 @@ export default function ChatPage() {
           <ConversationPanel onNew={startNew} onClose={() => setPanelOpen(false)}>
             {conversations}
           </ConversationPanel>
+          {/* com a gaveta aberta, o resto da página é inerte para o leitor de tela */}
+          <p role="status" className="sr-only">
+            {removedNotice ? 'Conversa apagada.' : ''}
+          </p>
         </div>
       </Modal>
 
       <Modal
-        open={deleting !== null}
+        open={removal !== null}
         label="Apagar conversa"
-        onClose={() => setDeleting(null)}
+        locked={removal?.status === 'pending'}
+        onClose={() => setRemoval(null)}
         className="m-auto w-[min(24rem,calc(100vw-2rem))] rounded-3xl border border-mist/40"
       >
-        {deleting && (
+        {removal && (
           <DeleteConfirm
-            key={deleting.id}
-            title={deleting.title}
-            onCancel={() => setDeleting(null)}
-            onConfirm={() => confirmDelete(deleting)}
+            title={removal.target.title}
+            status={removal.status}
+            onCancel={() => setRemoval(null)}
+            onConfirm={() => void confirmDelete()}
           />
         )}
       </Modal>
 
       <p role="status" className="sr-only">
-        {chat.view !== 'ready' ? VIEW_ANNOUNCEMENT[chat.view] : last ? (chat.live ? announcement(last) : 'Conversa aberta.') : ''}
+        {panelOpen ? '' : status}
       </p>
     </div>
   );

@@ -15,7 +15,15 @@ export async function getConversation(id: string, signal?: AbortSignal): Promise
   return (await res.json()) as Conversation;
 }
 
-/** DELETE /conversations/{id}. O 204 não tem corpo. */
+const DELETE_TIMEOUT_MS = 15_000;
+
+/** DELETE /conversations/{id}. O 204 não tem corpo. Sem resposta no prazo, rejeita com AbortError. */
 export async function deleteConversation(id: string): Promise<void> {
-  await send(path(id), { method: 'DELETE' });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), DELETE_TIMEOUT_MS);
+  try {
+    await send(path(id), { method: 'DELETE', signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
 }

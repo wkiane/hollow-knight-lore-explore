@@ -5,6 +5,7 @@ import { getConversation } from '../services/conversationService';
 import { chatReducer, type ChatState } from './chatReducer';
 import { conversationInUrl, writeConversationUrl } from './conversationUrl';
 import { newId } from './newId';
+import type { ConversationSummary } from '../types/conversation';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -13,11 +14,13 @@ function initialState(): ChatState {
   return { conversationId: id ?? newId(), turns: [], view: id === null ? 'ready' : 'loading', live: false };
 }
 
-/** `onSaved`: um turno terminou bem e já está salvo no servidor. */
-export function useChat(onSaved: () => void) {
+/** `refreshList`: chamado quando a lista de conversas pode ter ficado desatualizada. */
+export function useChat(refreshList: () => Promise<ConversationSummary[] | null>) {
   const [state, dispatch] = useReducer(chatReducer, undefined, initialState);
   const stream = useRef<AbortController | null>(null);
   const loading = useRef<AbortController | null>(null);
+  // A conversa aberta agora, para quem responde depois de um await.
+  const shown = useRef(state.conversationId);
 
   const abortAll = useCallback(() => {
     stream.current?.abort();
@@ -27,6 +30,7 @@ export function useChat(onSaved: () => void) {
   const load = useCallback(
     async (id: string) => {
       abortAll();
+      shown.current = id;
       const current = new AbortController();
       loading.current = current;
       dispatch({ type: 'OPEN', conversationId: id });
@@ -40,16 +44,19 @@ export function useChat(onSaved: () => void) {
         if (!current.signal.aborted) dispatch({ type: 'LOADED', conversationId: id, license, turns });
       } catch (error) {
         if (current.signal.aborted) return;
+        // apagada em outra aba: a lista daqui ainda a mostra
+        if (error instanceof ApiError && error.status === 404) void refreshList();
         const notFound = error instanceof ApiError && (error.status === 404 || error.status === 422);
         dispatch({ type: 'LOAD_FAILED', conversationId: id, notFound });
       }
     },
-    [abortAll],
+    [abortAll, refreshList],
   );
 
   const startNew = useCallback(() => {
     abortAll();
-    dispatch({ type: 'RESET', conversationId: newId() });
+    shown.current = newId();
+    dispatch({ type: 'RESET', conversationId: shown.current });
   }, [abortAll]);
 
   // Abertura da página e voltar/avançar do navegador.
@@ -67,6 +74,14 @@ export function useChat(onSaved: () => void) {
     };
   }, [load, startNew, abortAll]);
 
+  /** A conexão pode ter caído depois de o servidor salvar: se a conversa está na lista, ela existe. */
+  async function recoverAddress(conversationId: string) {
+    const items = await refreshList();
+    if (shown.current === conversationId && items?.some((c) => c.id === conversationId)) {
+      writeConversationUrl(conversationId, 'replace');
+    }
+  }
+
   async function run(id: string, question: string) {
     const current = new AbortController();
     stream.current = current;
@@ -77,10 +92,12 @@ export function useChat(onSaved: () => void) {
       );
       dispatch({ type: 'DONE', id });
       writeConversationUrl(conversationId, 'replace');
-      onSaved();
+      void refreshList();
     } catch (error) {
       if (!current.signal.aborted) {
-        dispatch({ type: 'FAIL', id, code: error instanceof ApiError ? error.code : 'UNKNOWN' });
+        const code = error instanceof ApiError ? error.code : 'UNKNOWN';
+        dispatch({ type: 'FAIL', id, code });
+        if (code === 'INCOMPLETE' || code === 'NETWORK') void recoverAddress(conversationId);
       }
     } finally {
       if (stream.current === current) stream.current = null;
@@ -113,6 +130,7 @@ export function useChat(onSaved: () => void) {
       void run(id, turn.question);
     },
     stop,
+    isOpen: (id: string) => shown.current === id,
     open(id: string) {
       // Escolher a que já está aberta não interrompe a resposta dela.
       if (id === state.conversationId && state.view !== 'error') return;
