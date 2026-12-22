@@ -2,7 +2,7 @@
 
 ## O que faz
 
-Guarda no Postgres as perguntas, as respostas e as fontes citadas. Você pode reabrir, continuar e apagar uma conversa.
+Guarda no Postgres as perguntas, as respostas, as fontes citadas e os tokens gastos em cada resposta. Você pode reabrir, continuar e apagar uma conversa.
 
 ## Como usar
 
@@ -20,6 +20,16 @@ curl http://localhost:3100/api/conversations
 ```
 
 Sem conversas, a resposta é `{"conversations":[]}`. Os endpoints estão no [contrato](api-contract.md).
+
+## Tokens por resposta
+
+Abaixo do texto de cada resposta concluída aparece, por exemplo, "4.522 tokens · 4.210 de entrada · 312 de saída".
+
+- O número soma todas as chamadas à IA daquela pergunta: buscas, rascunhos e resposta.
+- A entrada costuma ser a maior parte. Instruções, conversa anterior e trechos da wiki são reenviados a cada chamada.
+- O número fica salvo com a conversa.
+- A linha não aparece em turnos salvos antes dessa contagem existir, nem quando o provedor não informa o consumo.
+- Também não aparece em resposta com erro ou interrompida, que gasta tokens mesmo assim.
 
 ## Decisões
 
