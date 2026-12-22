@@ -16,12 +16,12 @@ A tela `/` (http://localhost:5180) é o chat:
 
 ### Nomes em português
 
-Nas respostas em português, a IA segue um glossário fixo de nomes. Nome fora da lista fica em inglês. As traduções foram aprovadas pelo dono do projeto, mas **não são a lista oficial do jogo**: parte veio de guias em português, parte é escolha do projeto.
+Para as respostas em português, o prompt manda a IA seguir um glossário fixo de nomes e deixar em inglês o nome fora da lista. É uma instrução, não uma garantia: o modelo pode descumprir. As traduções foram aprovadas pelo dono do projeto, mas **não são a lista oficial do jogo**: parte veio de guias em português, parte é escolha do projeto.
 
 O glossário está no `SYSTEM_PROMPT`, em [backend/app/services/chat.py](backend/app/services/chat.py). Para mudar um nome:
 
 1. Edite o glossário. Nome que fica em inglês vai na linha "Always in English".
-2. Rode os testes, em `backend/`: `make test`.
+2. Rode os testes, em `backend/`: `make test`. [backend/tests/test_chat.py](backend/tests/test_chat.py) confere alguns nomes do glossário. Se o nome trocado estiver lá, atualize o teste junto, senão `make test` falha.
 3. Repita o eval, em `backend/` (gasta a cota da sua chave): `make eval MODELS="deepseek-v4.1-flash"`.
 
 O servidor também apaga o parêntese que só repete o nome, como em "Hornet (Hornet)", antes de enviar o texto. Uma citação dentro dele é mantida.
