@@ -10,9 +10,7 @@ export type Source = {
   revision_id: number;
 };
 
-export type ChatMessage = { role: 'user' | 'assistant'; content: string };
-
-export type ChatRequest = { conversation_id: string; messages: ChatMessage[] };
+export type ChatRequest = { conversation_id: string; turn_id: string; question: string };
 
 /** Eventos de conteúdo. `done` e `error` viram resolve/reject do service. */
 export type ChatEvent =

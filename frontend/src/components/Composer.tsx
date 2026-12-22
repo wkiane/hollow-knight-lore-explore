@@ -3,6 +3,8 @@ import { useCallback, useRef, useState, type KeyboardEvent, type RefObject } fro
 type ComposerProps = {
   inputRef: RefObject<HTMLTextAreaElement | null>;
   responding: boolean;
+  /** A conversa ainda não está aberta: dá para escrever, não para enviar. */
+  blocked: boolean;
   /** Devolve false se não enviou, para o texto continuar no campo. */
   onSend: (question: string) => boolean;
   onStop: () => void;
@@ -13,7 +15,7 @@ type ComposerProps = {
 const MAX = 1000;
 const DOUBLE_CLICK_MS = 500;
 
-export default function Composer({ inputRef, responding, onSend, onStop, onStopFocusLost }: ComposerProps) {
+export default function Composer({ inputRef, responding, blocked, onSend, onStop, onStopFocusLost }: ComposerProps) {
   const [text, setText] = useState('');
   const sentByButtonAt = useRef(-Infinity);
 
@@ -38,7 +40,7 @@ export default function Composer({ inputRef, responding, onSend, onStop, onStopF
 
   return (
     <form
-      className="mx-auto w-full max-w-2xl px-5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
+      className="mx-auto w-full max-w-2xl shrink-0 px-5 pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))]"
       onSubmit={(event) => {
         event.preventDefault();
         sentByButtonAt.current = event.timeStamp;
@@ -79,7 +81,7 @@ export default function Composer({ inputRef, responding, onSend, onStop, onStopF
           <button
             key="send"
             type="submit"
-            disabled={!text.trim()}
+            disabled={blocked || !text.trim()}
             className="shrink-0 rounded-full bg-pale px-4 py-2 text-abyss hover:bg-lumen disabled:bg-stone disabled:text-mist"
           >
             Perguntar
