@@ -1,7 +1,6 @@
 """Models SQLAlchemy. Importe cada model novo aqui para o Alembic enxergar."""
 
-from sqlalchemy.orm import DeclarativeBase
+from app.models.base import Base
+from app.models.passage import Passage
 
-
-class Base(DeclarativeBase):
-    pass
+__all__ = ["Base", "Passage"]

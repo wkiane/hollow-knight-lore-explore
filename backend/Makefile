@@ -3,7 +3,7 @@ export
 
 APP_PORT ?= 3000
 
-.PHONY: install run test lint format migrate-up migrate-test
+.PHONY: install run test lint format migrate-up migrate-test import-wiki
 
 install:
 	uv sync --quiet
@@ -25,6 +25,9 @@ format: install
 
 migrate-up: install
 	uv run alembic upgrade head
+
+import-wiki: migrate-up
+	uv run python -m app.import_wiki
 
 migrate-test: install
 	@DATABASE_URL="$(TEST_DATABASE_URL)" uv run alembic upgrade head

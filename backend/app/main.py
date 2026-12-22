@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.config import Settings
 from app.database import create_engine, create_redis
 from app.errors import register_error_handling
-from app.routes import health
+from app.routes import health, search
 
 
 @asynccontextmanager
@@ -34,5 +34,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     api = APIRouter(prefix="/api")
     api.include_router(health.router)
+    api.include_router(search.router)
     app.include_router(api)
     return app

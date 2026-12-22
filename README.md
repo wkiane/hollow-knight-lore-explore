@@ -1,6 +1,6 @@
 # Hollow Knight Lore Explore
 
-Explorador da lore de Hollow Knight: API em Python + FastAPI e interface em React + TypeScript + Tailwind. O projeto está no começo. Hoje existe um endpoint, `GET /api/health`, e uma tela `/` que mostra o status da API.
+Explorador da lore de Hollow Knight: API em Python + FastAPI e interface em React + TypeScript + Tailwind. O projeto está no começo. Hoje a API busca trechos da lore (`GET /api/search`), e a tela `/` ainda mostra só o status da API.
 
 ## Estrutura
 
@@ -64,6 +64,24 @@ Explorador da lore de Hollow Knight: API em Python + FastAPI e interface em Reac
    ```
 
    Esperado: `200` com `{"status":"ok","checks":{"database":"ok","redis":"ok"}}`. Se Postgres ou Redis cair, vem `503` com `"status":"degraded"` (cada check tem timeout de 2s). A documentação interativa da API fica em http://localhost:3000/docs. A tela `/` mostra: ok, degradada (com a dependência que caiu) ou fora do ar.
+
+## Textos da lore
+
+Os textos vêm da [Hollow Knight Wiki](https://hollowknight.wiki/), sob [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). As falas do jogo são da Team Cherry. Os textos não ficam no git.
+
+1. Em [Special:Export](https://hollowknight.wiki/w/Special:Export), exporte as páginas desejadas, só com a revisão atual.
+2. Salve os `.xml` em `backend/data/raw/`.
+3. Carregue no banco (rodar de novo substitui tudo, sem duplicar):
+
+   ```bash
+   cd backend && make import-wiki
+   ```
+
+4. Com a API no ar, busque em inglês:
+
+   ```bash
+   curl 'http://localhost:3000/api/search?q=pale+king&limit=3'
+   ```
 
 ## Problemas comuns
 
