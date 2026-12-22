@@ -91,10 +91,14 @@ Eventos (`event:` com o nome, `data:` com JSON em uma linha):
 | `searching` | `{ "query": "Pale King" }` | a IA fez uma busca; 0 ou mais vezes |
 | `delta` | `{ "text": "É o gover" }` | pedaço da resposta, na ordem |
 | `sources` | `{ "license": {...}, "sources": [{ "number": 1, ... }] }` | uma vez, depois do último `delta` |
-| `done` | `{}` | fim com sucesso; o turno já está salvo |
+| `done` | `{ "usage": { "input_tokens": 4210, "output_tokens": 312 } }` | fim com sucesso; o turno já está salvo |
 | `error` | `{ "error": { "code": "...", "message": "..." } }` | falha no meio; encerra o stream, sem `done` |
 
 `license` é igual à de `/search`. Cada item de `sources` tem `number` mais os campos de um resultado de `/search` (`id`, `page`, `section`, `text`, `url`, `revision_id`).
+
+`usage` são os tokens gastos para responder a pergunta, somando todas as chamadas à IA (buscas, rascunhos e resposta final), como o provedor contou:
+- `input_tokens` e `output_tokens` são inteiros, 0 ou mais. O total é a soma dos dois, feita pelo cliente.
+- `usage` é `null` se o provedor não informou o consumo de alguma das chamadas: um número parcial enganaria.
 
 Códigos do evento `error`:
 - `LLM_LIMIT`: limite de uso da IA atingido
@@ -111,9 +115,9 @@ Regras:
 - Linhas que começam com `:` são comentários de keep-alive (`: ping`); o cliente as ignora.
 
 O que é salvo:
-- O turno (pergunta, resposta e fontes citadas) é salvo só quando a resposta termina bem, antes do `done`. Resposta com erro, interrompida ou com o cliente desconectado não é salva.
+- O turno (pergunta, resposta, fontes citadas e `usage`) é salvo só quando a resposta termina bem, antes do `done`. Resposta com erro, interrompida ou com o cliente desconectado não é salva.
 - A conversa é criada junto com o primeiro turno salvo. O título é a primeira pergunta, com quebras de linha viradas em espaço, cortada em 80 caracteres (com `…` no fim se cortou).
-- Se o `turn_id` já está salvo nessa conversa, ele fica fora do contexto e a resposta nova o substitui, sem duplicar.
+- Se o `turn_id` já está salvo nessa conversa, ele fica fora do contexto e a resposta nova o substitui, sem duplicar; o `usage` também passa a ser o da resposta nova.
 - Se a conversa já existia quando a pergunta chegou e foi apagada durante a resposta, o turno não é salvo e a conversa não volta: vem `error` `LLM_ERROR`, sem `done`.
 - As fontes são copiadas para o turno: reimportar a wiki não altera conversas antigas.
 - A IA recebe no máximo os 9 turnos anteriores mais recentes, com cada resposta cortada em 8000 caracteres.
@@ -147,14 +151,14 @@ Respostas:
     "updated_at": "2026-12-21T23:18:27Z",
     "license": { "name": "CC BY-SA 3.0", "url": "https://creativecommons.org/licenses/by-sa/3.0/" },
     "turns": [
-      { "id": "UUID do turno", "question": "Quem é o Rei Pálido?", "answer": "É o governante de Hallownest [1].", "sources": [{ "number": 1 }] }
+      { "id": "UUID do turno", "question": "Quem é o Rei Pálido?", "answer": "É o governante de Hallownest [1].", "sources": [{ "number": 1 }], "usage": { "input_tokens": 4210, "output_tokens": 312 } }
     ]
   }
   ```
 - `404` `NOT_FOUND`: conversa não existe
 - `422` `VALIDATION_ERROR`: `id` não é UUID
 
-Os itens de `sources` têm o mesmo formato do evento `sources` de `POST /chat`.
+Os itens de `sources` têm o mesmo formato do evento `sources` de `POST /chat`, e `usage`, o mesmo do evento `done`. `usage` é `null` nos turnos salvos antes de o consumo ser guardado.
 
 ### DELETE /conversations/{id}
 
