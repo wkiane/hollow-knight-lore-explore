@@ -7,27 +7,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings
 from app.database import get_session
 from app.main import create_app
-from app.models import Passage
 from app.services.lore import replace_passages, search_passages
-
-
-def passage(page: str, text: str, section: str = "Background") -> Passage:
-    return Passage(
-        page=page, section=section, text=text, url="https://hollowknight.wiki/w/X", revision_id=1
-    )
-
-
-@pytest.fixture
-async def lore(db: AsyncSession) -> AsyncSession:
-    await replace_passages(
-        db,
-        [
-            passage("Hornet", "She is the daughter of the Pale King."),
-            passage("The Pale King", "An ancient Wyrm who transformed."),
-            passage("Myla", "She sings while mining crystals."),
-        ],
-    )
-    return db
+from tests.db import passage
 
 
 async def test_titulo_da_pagina_pesa_mais_que_o_texto(lore: AsyncSession) -> None:

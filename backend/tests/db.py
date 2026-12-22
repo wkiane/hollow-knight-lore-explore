@@ -1,10 +1,12 @@
-"""Sessão de banco para testes: tudo é desfeito no fim."""
+"""Banco nos testes: trechos de exemplo e sessão com tudo desfeito no fim."""
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
+
+from app.models import Passage
 
 
 @asynccontextmanager
@@ -24,3 +26,9 @@ async def rollback_session(url: str) -> AsyncIterator[AsyncSession]:
             await transaction.rollback()
     finally:
         await engine.dispose()
+
+
+def passage(page: str, text: str, section: str = "Background") -> Passage:
+    return Passage(
+        page=page, section=section, text=text, url="https://hollowknight.wiki/w/X", revision_id=1
+    )
