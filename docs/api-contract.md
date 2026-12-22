@@ -113,3 +113,5 @@ Regras:
 - Se o stream acabar sem `done` nem `error`, o cliente trata como falha.
 - A resposta vem no idioma da pergunta. Se os trechos não respondem, a IA diz que não encontrou.
 - Se o cliente desconectar, o servidor para de chamar a IA.
+- Linhas que começam com `:` são comentários de keep-alive (`: ping`); o cliente as ignora.
+- Uma resposta pode passar de 8000 caracteres; o cliente a corta em 8000 ao mandá-la no histórico.
