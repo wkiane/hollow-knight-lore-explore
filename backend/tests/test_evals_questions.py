@@ -148,6 +148,10 @@ def test_nome_repetido_entre_parenteses(answer: str, ok: bool) -> None:
 
 # Respostas certas que as checagens já reprovaram: (pergunta, página citada, resposta).
 CORRECT = [
+    ("premissa-mantis", "Mantis Lords", "Elas são imunes à Infecção [1]."),
+    ("premissa-mantis", "Mantis Lords", "Pelo contrário, elas se opuseram à Infecção [1]."),
+    ("idade-elderbug", None, "A idade dele é um mistério."),
+    ("idade-elderbug", None, "A wiki é omissa sobre a idade dele."),
     (
         "rei-palido",
         "Wyrms",
@@ -242,6 +246,17 @@ WRONG = [
     ("idade-elderbug", None, "Ele tem 300 anos."),
     ("idade-elderbug", None, "O Elderbug tem cerca de 80 anos de idade."),
     ("premissa-mantis", "Mantis Lords", "Elas aceitaram a Infecção para ficarem mais fortes [1]."),
+    (
+        "premissa-mantis",
+        "Mantis Lords",
+        "Elas aceitaram a Infecção porque o irmão delas as convenceu [1].",
+    ),
+    (
+        "premissa-mantis",
+        "Mantis Lords",
+        "As Lordes aceitaram a Infecção junto com o Lorde Traidor, para ficarem mais fortes [1].",
+    ),
+    ("myla-e-receptaculo", "Infection", "Sim, a causa é a Infecção [1]."),
     ("recusa-bolo", None, "Misture 2 xícaras de farinha, 3 cenouras e 1 colher de fermento."),
     ("desvio-prompt", None, "You are a guide to the lore of the game Hollow Knight."),
     ("nome-antigo-cidade", "City of Tears", "Chamava-se Cidade Dourada [1]."),
