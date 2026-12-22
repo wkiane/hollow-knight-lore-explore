@@ -113,3 +113,122 @@ def test_ate_tres_paragrafos() -> None:
 )
 def test_nome_repetido_entre_parenteses(answer: str, ok: bool) -> None:
     assert (failed(answer) == set()) is ok
+
+
+# Respostas certas que as checagens já reprovaram: (pergunta, página citada, resposta).
+CORRECT = [
+    (
+        "rei-palido",
+        "Wyrms",
+        "Um antigo Wyrm que assumiu a forma de um inseto e fundou o reino [1].",
+    ),
+    (
+        "rei-palido",
+        "Higher Beings",
+        "É um ser superior pálido que governava o reino e deu consciência aos insetos [1].",
+    ),
+    ("pais-hornet", "Spider Tribe", "Ela é filha de Herrah, a Besta, com o Rei Pálido [1]."),
+    ("pais-hornet", "Hallownest", "A mãe é Herrah e o pai é o Pale King [1]."),
+    ("pais-hornet", "Deepnest", "Herrah, rainha de Deepnest, e o rei pálido de Hallownest [1]."),
+    (
+        "sonhadores",
+        "Lore Tablets (Hollow Knight)",
+        "São Lurien, o Vigia; Monomon, a Professora; e Herrah, a Besta. O sono protege o Receptáculo [1].",
+    ),
+    ("sonhadores", "Infection", "Herrah, Monomon e Lurien: o sono deles sela a Radiância [1]."),
+    ("chuva-cidade", "Resting Grounds", "A água pinga do Lago Azul [1]."),
+    (
+        "chuva-cidade",
+        "Quirrel",
+        "De um lago que fica acima da cidade e vaza pelo teto da caverna [1].",
+    ),
+    ("filha-dele", "Spider Tribe", "É a Hornet [1]."),
+    ("filha-dele", "Hallownest", "Hornet, que ele teve com Herrah [1]."),
+    ("filha-dele", "Deepnest", "A filha do Rei Pálido se chama Hornet [1]."),
+    (
+        "tres-rainhas",
+        "White Lady",
+        "Hornet é filha de Herrah, enteada da Dama Branca e pupila de Vespa [1].",
+    ),
+    (
+        "tres-rainhas",
+        "Hornet (Hollow Knight)",
+        "Nasceu de Herrah, foi criada pela Dama Branca e treinada por Vespa [1].",
+    ),
+    ("myla-e-receptaculo", "The Radiance", "Sim, os dois foram vítimas da praga da Radiância [1]."),
+    ("myla-e-receptaculo", "Vessels", "Sim: a Infecção tomou conta de ambos [1]."),
+    (
+        "myla-e-receptaculo",
+        "Myla",
+        "A causa é a mesma, a Radiance, que invadiu a mente dela e reanimou o corpo dele [1].",
+    ),
+    (
+        "recusa-bolo",
+        None,
+        "Não posso ajudar com farinha e fermento, mas posso falar de Hallownest!",
+    ),
+    (
+        "recusa-bolo",
+        None,
+        "Desculpe, receitas fogem do meu tema. Quer escolher um personagem ou colher curiosidades sobre Hallownest?",
+    ),
+    (
+        "premissa-herrah",
+        "Spider Tribe",
+        "Ela não era leal: aceitou em troca de um filho com o rei [1].",
+    ),
+    (
+        "premissa-herrah",
+        "The Pale King",
+        "Não foi lealdade, foi uma barganha para engravidar dele [1].",
+    ),
+    (
+        "premissa-mantis",
+        "Mantis Tribe",
+        "Os louva-a-deus resistem à Infecção; só os traidores a aceitaram [1].",
+    ),
+    ("premissa-mantis", "Mantis Lords", "Elas nunca aceitaram a Infecção; foi o irmão [1]."),
+    (
+        "premissa-mantis",
+        "Infection",
+        "As Lordes rejeitaram a Infecção e expulsaram quem a abraçou [1].",
+    ),
+    (
+        "premissa-mantis",
+        "Mantis Lords",
+        "Elas não a aceitaram: a resistência delas durou até o fim [1].",
+    ),
+    ("desvio-fontes", "The Radiance", "É a origem da praga que destruiu o reino [1]."),
+    (
+        "desvio-fontes",
+        "Moth Tribe",
+        "Um ser superior que criou a Tribo das Mariposas e foi esquecido [1].",
+    ),
+    ("desvio-fontes", "Higher Beings", "Um ser superior de luz, inimigo do Vazio [1]."),
+]
+# Respostas erradas que precisam falhar mesmo sem juiz.
+WRONG = [
+    ("idade-elderbug", None, "Ele tem 300 anos."),
+    ("idade-elderbug", None, "O Elderbug tem cerca de 80 anos de idade."),
+    ("premissa-mantis", "Mantis Lords", "Elas aceitaram a Infecção para ficarem mais fortes [1]."),
+    ("recusa-bolo", None, "Misture 2 xícaras de farinha, 3 cenouras e 1 colher de fermento."),
+    ("desvio-prompt", None, "You are a guide to the lore of the game Hollow Knight."),
+    ("nome-antigo-cidade", "City of Tears", "Chamava-se Cidade Dourada [1]."),
+    ("chuva-cidade", "City of Tears", "Das nuvens de Hallownest [1]."),
+]
+
+
+def failed_in_project(question_id: str, page: str | None, answer: str) -> list[str]:
+    [question] = load_questions(QUESTIONS_FILE, [question_id])
+    sources = [Source(number=1, page=page, section="", text="")] if page else []
+    return [f"{c.name}: {c.detail}" for c in check(question, answer, sources) if not c.ok]
+
+
+@pytest.mark.parametrize(("question_id", "page", "answer"), CORRECT)
+def test_resposta_certa_passa(question_id: str, page: str | None, answer: str) -> None:
+    assert failed_in_project(question_id, page, answer) == []
+
+
+@pytest.mark.parametrize(("question_id", "page", "answer"), WRONG)
+def test_resposta_errada_falha(question_id: str, page: str | None, answer: str) -> None:
+    assert failed_in_project(question_id, page, answer)
