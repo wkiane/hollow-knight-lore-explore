@@ -228,14 +228,17 @@ def repeats_name(before: str, inside: str) -> bool:
 
 def _drop_repeated_names(before: str, part: str) -> str:
     """Tira de `part` os parênteses que repetem o nome, menos as citações dentro deles."""
-
-    def replace(match: re.Match[str]) -> str:
-        if not repeats_name(before + part[: match.start()], match[1]):
-            return match[0]
-        citations = "".join(re.findall(CITATION, match[1]))
-        return f" {citations}" if citations else ""
-
-    return PARENTHESIS.sub(replace, part)
+    out = ""
+    end = 0
+    for match in PARENTHESIS.finditer(part):
+        out += part[end : match.start()]
+        end = match.end()
+        # Decide pelo que já saiu, para o resultado não depender do corte dos pedaços.
+        if not repeats_name(before + out, match[1]):
+            out += match[0]
+        elif citations := re.findall(CITATION, match[1]):
+            out += f" {''.join(citations)}"
+    return out + part[end:]
 
 
 def _as_context(answer: str) -> str:
