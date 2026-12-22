@@ -1,4 +1,4 @@
-import type { ChatEvent, License, Turn } from '../types/chat';
+import type { ChatEvent, License, Turn, Usage } from '../types/chat';
 import type { SavedTurn } from '../types/conversation';
 
 export type ChatState = {
@@ -14,7 +14,7 @@ export type ChatAction =
   | { type: 'ASK'; id: string; question: string }
   | { type: 'RETRY'; id: string }
   | { type: 'EVENT'; id: string; event: ChatEvent }
-  | { type: 'DONE'; id: string }
+  | { type: 'DONE'; id: string; usage: Usage | null }
   | { type: 'FAIL'; id: string; code: string }
   | { type: 'STOP' }
   | { type: 'RESET'; conversationId: string }
@@ -31,6 +31,7 @@ const newTurn = (id: string, question: string): Turn => ({
   sources: [],
   status: 'streaming',
   errorCode: null,
+  usage: null,
 });
 
 function applyEvent(turn: Turn, { event, data }: ChatEvent): Turn {
@@ -63,7 +64,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
       // Resposta vazia não serve: vira erro, para poder tentar de novo.
       return update(action.id, (t) =>
         t.answer.trim()
-          ? { ...t, status: 'done', searching: null }
+          ? { ...t, status: 'done', searching: null, usage: action.usage }
           : { ...t, status: 'error', searching: null, errorCode: 'LLM_ERROR' },
       );
     case 'FAIL':
@@ -89,6 +90,7 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
           sources: t.sources,
           license: action.license,
           status: 'done',
+          usage: t.usage ?? null,
         })),
       };
     case 'LOAD_FAILED':

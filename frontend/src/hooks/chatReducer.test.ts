@@ -5,6 +5,8 @@ const empty: ChatState = { conversationId: 'c1', turns: [], view: 'ready', live:
 const run = (...actions: ChatAction[]) => actions.reduce(chatReducer, empty);
 const ask: ChatAction = { type: 'ASK', id: '1', question: 'Q1' };
 const delta = (text: string, id = '1'): ChatAction => ({ type: 'EVENT', id, event: { event: 'delta', data: { text } } });
+const usage = { input_tokens: 4210, output_tokens: 312 };
+const done: ChatAction = { type: 'DONE', id: '1', usage };
 const searching: ChatAction = { type: 'EVENT', id: '1', event: { event: 'searching', data: { query: 'Pale King' } } };
 
 describe('chatReducer', () => {
@@ -25,8 +27,15 @@ describe('chatReducer', () => {
   });
 
   it('DONE conclui; resposta vazia vira erro', () => {
-    expect(run(ask, delta('ok'), { type: 'DONE', id: '1' }).turns[0].status).toBe('done');
-    expect(run(ask, { type: 'DONE', id: '1' }).turns[0]).toMatchObject({ status: 'error', errorCode: 'LLM_ERROR' });
+    expect(run(ask, delta('ok'), done).turns[0].status).toBe('done');
+    expect(run(ask, done).turns[0]).toMatchObject({ status: 'error', errorCode: 'LLM_ERROR' });
+  });
+
+  it('DONE guarda o usage (ou null); erro não guarda e RETRY o descarta', () => {
+    expect(run(ask, delta('ok'), done).turns[0].usage).toEqual(usage);
+    expect(run(ask, delta('ok'), { type: 'DONE', id: '1', usage: null }).turns[0].usage).toBeNull();
+    expect(run(ask, done).turns[0].usage).toBeNull();
+    expect(run(ask, delta('ok'), done, { type: 'RETRY', id: '1' }).turns[0].usage).toBeNull();
   });
 
   it('FAIL marca o erro e RETRY recomeça o mesmo turno', () => {
@@ -38,7 +47,7 @@ describe('chatReducer', () => {
   });
 
   it('STOP interrompe e eventos atrasados são ignorados', () => {
-    const state = run(ask, delta('a'), { type: 'STOP' }, delta('b'), { type: 'DONE', id: '1' });
+    const state = run(ask, delta('a'), { type: 'STOP' }, delta('b'), done);
     expect(state.turns[0]).toMatchObject({ status: 'stopped', answer: 'a' });
   });
 
@@ -51,14 +60,14 @@ describe('chatReducer', () => {
     type: 'LOADED',
     conversationId,
     license,
-    turns: [{ id: 't', question: 'Q', answer: 'R [1]', sources: [] }],
+    turns: [{ id: 't', question: 'Q', answer: 'R [1]', sources: [], usage }],
   });
 
   it('OPEN e LOADED restauram os turnos como respostas prontas', () => {
     expect(run(ask, { type: 'OPEN', conversationId: 'c2' })).toMatchObject({ turns: [], view: 'loading', live: false });
     const state = run({ type: 'OPEN', conversationId: 'c2' }, loaded('c2'));
     expect(state).toMatchObject({ view: 'ready', live: false });
-    expect(state.turns[0]).toMatchObject({ id: 't', answer: 'R [1]', license, status: 'done' });
+    expect(state.turns[0]).toMatchObject({ id: 't', answer: 'R [1]', license, status: 'done', usage });
   });
 
   it('LOADED e LOAD_FAILED de outra conversa são ignorados', () => {

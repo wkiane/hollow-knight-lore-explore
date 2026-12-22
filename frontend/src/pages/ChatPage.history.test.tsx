@@ -94,6 +94,21 @@ afterEach(() => {
 });
 
 describe('conversas salvas', () => {
+  it.each([
+    ['com usage', { input_tokens: 4210, output_tokens: 312 }, '4.522 tokens · 4.210 de entrada · 312 de saída'],
+    ['com usage null', null, ''],
+    ['sem usage', undefined, ''],
+  ])('reabre turno %s', async (_, usage, line) => {
+    const saved = conversation(A, 'Alma');
+    server({ [`GET /conversations/${A}`]: () => json({ ...saved, turns: [{ ...saved.turns[0], usage }] }) });
+    open(`/?c=${A}`);
+
+    await screen.findByText(/Resposta de Alma/);
+    const turn = screen.getByRole('list', { name: 'Conversa' });
+    if (line) expect(turn).toHaveTextContent(line);
+    else expect(turn).not.toHaveTextContent('tokens');
+  });
+
   it('lista, reabre com citações e fontes, e continua de onde parou', async () => {
     const { calls } = server();
     open();
