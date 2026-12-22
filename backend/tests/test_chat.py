@@ -358,7 +358,7 @@ async def test_desconectar_no_meio_nao_salva(lore: AsyncSession, test_database_u
     gone = asyncio.Event()
 
     async def endless() -> AsyncIterator[bytes]:
-        yield chunk(content="começo").encode()
+        yield chunk(content="parcial").encode()
         await gone.wait()
         # Se ninguém cancelar, a resposta termina bem e seria salva.
         await asyncio.sleep(0.2)
@@ -373,7 +373,7 @@ async def test_desconectar_no_meio_nao_salva(lore: AsyncSession, test_database_u
         return {"type": "http.disconnect"}
 
     async def send(message: MutableMapping[str, Any]) -> None:
-        if "começo".encode() in message.get("body", b""):
+        if b"parcial" in message.get("body", b""):
             gone.set()
 
     provider = FakeProvider(httpx.Response(200, content=endless()))
@@ -390,7 +390,8 @@ async def test_desconectar_no_meio_nao_salva(lore: AsyncSession, test_database_u
         "headers": [(b"host", b"test"), (b"content-type", b"application/json")],
     }
 
-    await app_with(test_database_url, provider.llm, lore)(scope, receive, send)
+    async with asyncio.timeout(5):
+        await app_with(test_database_url, provider.llm, lore)(scope, receive, send)
 
     assert gone.is_set()
     assert await get_conversation(lore, CONVERSATION) is None
@@ -488,10 +489,10 @@ async def test_post_chat_aceita_os_limites(
         body(question=""),
         body(question="   "),
         body(question="a" * 1001),
-        body(question="\ud800"),
+        json.dumps(body(question="\ud800")),
     ],
 )
-async def test_post_chat_input_invalido(test_database_url: str, invalid: dict[str, Any]) -> None:
+async def test_post_chat_input_invalido(test_database_url: str, invalid: Any) -> None:
     provider = FakeProvider()
 
     response = await post(app_with(test_database_url, provider.llm), invalid)
