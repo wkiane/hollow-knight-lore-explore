@@ -57,11 +57,20 @@ async def test_prompt_leva_o_glossario_em_portugues(lore: AsyncSession) -> None:
 
     prompt = provider.bodies[0]["messages"][0]["content"]
     _, glossary = prompt.split("Portuguese glossary")
-    for entry in ("Pale King = Rei Pálido", "Deepnest = Ninho Profundo", "Nail = Ferrão;"):
+    for entry in (
+        "Pale King = Rei Pálido",
+        "Deepnest = Ninho Profundo",
+        "Nail = Ferrão;",
+        "Needle = Agulha;",
+        "Lightseeds = Sementes de Luz",
+    ):
         assert entry in glossary
+    assert "Void Heart =" not in glossary
     kept = next(line for line in glossary.splitlines() if line.startswith("Always in English"))
     assert "Dirtmouth" in kept
     assert "Hollow Knight" in kept
+    assert "Void Heart" in kept
+    assert "Stag Station" in kept
 
 
 async def test_trecho_repetido_mantem_o_numero(lore: AsyncSession) -> None:

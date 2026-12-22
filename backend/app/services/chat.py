@@ -86,11 +86,12 @@ Vigilantes; Five Great Knights = Cinco Grandes Cavaleiros; Higher Beings = Seres
 Weavers = Tecelãs; Moth Tribe = Tribo das Mariposas; Spider Tribe = Tribo das Aranhas; Mantis \
 Lords = Lordes Louva-a-Deus.
 Terms: Infection = Infecção; Void = Vazio; Soul = Alma; Essence = Essência; Nail = Ferrão; \
-Dream Nail = Ferrão dos Sonhos; Kingsoul = Alma do Rei; Void Heart = Coração Vazio; Crystal \
-Heart = Coração de Cristal; Monarch Wings = Asas do Monarca; King's Brand = Marca do Rei.
+Needle = Agulha; Dream Nail = Ferrão dos Sonhos; Kingsoul = Alma do Rei; Crystal \
+Heart = Coração de Cristal; Monarch Wings = Asas do Monarca; King's Brand = Marca do Rei; \
+Lightseeds = Sementes de Luz.
 Always in English: Hallownest, Dirtmouth, Hornet, Quirrel, Elderbug, Myla, Unn, Bardoon, Lemm, \
-Grimm, Mosskin, Wyrm, Godhome and Hollow Knight (also when it is the character; never \
-"Cavaleiro Vazio")."""
+Grimm, Mosskin, Wyrm, Godhome, Void Heart, Stag Station and Hollow Knight (also when it is \
+the character; never "Cavaleiro Vazio")."""
 
 LAST_ROUND_PROMPT = """\
 No more searches are available. Answer the user now, in plain text, with the passages you \
