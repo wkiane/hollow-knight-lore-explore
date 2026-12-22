@@ -39,10 +39,15 @@ async def test_devolve_o_texto_sem_o_raciocinio() -> None:
     assert await complete(provider) == ["É o ", "Rei\u2028Pálido"]
 
 
-async def test_avisa_o_consumo_que_o_provedor_informa() -> None:
+async def test_avisa_so_o_ultimo_consumo_da_chamada() -> None:
+    # Alguns provedores mandam o acumulado em vários pedaços.
+    partial = {"prompt_tokens": 312}
     usage = {"prompt_tokens": 312, "opencode": {"allowance": 0.5}}
     provider = FakeProvider(
-        chunk(content="oi") + chunk("stop") + f"data: {json.dumps({'usage': usage})}\n\n"
+        f"data: {json.dumps({'usage': partial})}\n\n"
+        + chunk(content="oi")
+        + chunk("stop")
+        + f"data: {json.dumps({'usage': usage})}\n\n"
     )
     seen: list[dict[str, Any]] = []
     llm = replace(provider.llm, on_usage=seen.append)
