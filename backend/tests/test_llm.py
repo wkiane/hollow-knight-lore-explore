@@ -1,6 +1,9 @@
 import asyncio
+import json
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import replace
+from typing import Any
 
 import httpx
 import pytest
@@ -34,6 +37,18 @@ async def test_devolve_o_texto_sem_o_raciocinio() -> None:
     provider = FakeProvider(chunk(reasoning_content="segredo") + says("É o ", "Rei\u2028Pálido"))
 
     assert await complete(provider) == ["É o ", "Rei\u2028Pálido"]
+
+
+async def test_avisa_o_consumo_que_o_provedor_informa() -> None:
+    usage = {"prompt_tokens": 312, "opencode": {"allowance": 0.5}}
+    provider = FakeProvider(
+        chunk(content="oi") + chunk("stop") + f"data: {json.dumps({'usage': usage})}\n\n"
+    )
+    seen: list[dict[str, Any]] = []
+    llm = replace(provider.llm, on_usage=seen.append)
+
+    assert [part async for part in llm.stream("conversa-1", [])] == ["oi"]
+    assert seen == [usage]
 
 
 async def test_junta_tool_calls_fragmentadas_e_em_paralelo() -> None:
