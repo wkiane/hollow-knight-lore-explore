@@ -190,8 +190,8 @@ def render_html(run: Run) -> str:
 <ul>{"".join(f"<li>{escape(note)}</li>" for note in notes(run))}</ul>
 <h2>Resumo</h2>
 <div class="scroll"><table><thead><tr>{header}</tr></thead><tbody>{rows}</tbody></table></div>
-<p class="soft">Passou nas checagens: respostas com todas as checagens automáticas certas; erro conta
-como falha. Fidelidade e idioma: média de 1 a 5, dada pelo juiz só às respostas que ele
+<p class="soft">Passou nas checagens: respostas com todas as checagens automáticas certas; erro
+conta como falha. Fidelidade e idioma: média de 1 a 5, dada pelo juiz só às respostas que ele
 conseguiu avaliar. Tempos: só das respostas sem erro. Cota: o que o provedor informou descontar do
 plano (campo allowance).</p>
 {"".join(_question(run, question) for question in run.questions)}

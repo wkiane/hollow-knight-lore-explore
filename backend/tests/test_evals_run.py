@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from evals import run as evals_run
 from evals.models import Question, Run
-from evals.run import fetch_models, run_evals, unusable
+from evals.run import exit_code, fetch_models, new_run_from, run_evals, unusable
 from tests.llm import API_KEY, chunk, says, searches
 
 MODELS: list[dict[str, Any]] = [
@@ -180,20 +180,100 @@ async def test_falhas_depois_de_um_acerto_nao_abandonam_o_modelo(start: Any) -> 
     assert run.failed_models == {}
 
 
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """As esperas pedidas, sem esperar de verdade."""
+    asked: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        asked.append(seconds)
+
+    monkeypatch.setattr(evals_run, "_sleep", sleep)
+    return asked
+
+
+def limited_times(times: int, reply: Reply, **options: Any) -> Reply:
+    """429 nas primeiras `times` chamadas."""
+    calls = 0
+
+    def respond(body: dict[str, Any]) -> str | httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(429, text="devagar", **options) if calls <= times else reply(body)
+
+    return respond
+
+
 @pytest.mark.parametrize("limited", ["bom", "juiz"])
-async def test_limite_para_e_salva(start: Any, tmp_path: Path, limited: str) -> None:
+async def test_429_passageiro_espera_e_continua(
+    start: Any, waits: list[float], limited: str
+) -> None:
+    provider = Provider()
+    provider.replies[limited] = limited_times(2, provider.replies[limited])
+    run = new_run("bom")
+
+    await start(run, provider)
+
+    assert waits == list(evals_run.RETRY_WAITS[:2])
+    assert run.stopped is None
+    [result] = run.results
+    assert result.error is None
+    assert result.verdict is not None
+
+
+@pytest.mark.parametrize(
+    ("header", "wait"),
+    [("7", 7), ("Wed, 21 Oct 2015 07:28:00 GMT", 0), ("abc", evals_run.RETRY_WAITS[0])],
+)
+async def test_429_respeita_o_retry_after(
+    start: Any, waits: list[float], header: str, wait: float
+) -> None:
+    reply = limited_times(1, good, headers={"Retry-After": header})
+
+    await start(new_run("bom"), Provider(bom=reply))
+
+    assert waits == [wait]
+
+
+@pytest.mark.parametrize("limited", ["bom", "juiz"])
+async def test_429_que_nao_passa_para_e_salva(
+    start: Any, waits: list[float], tmp_path: Path, limited: str
+) -> None:
     provider = Provider(**{limited: fails(429)})
     run = new_run("bom", questions=5)
 
     await start(run, provider)
 
-    assert provider.called(limited) == 1
+    assert provider.called(limited) == 1 + len(evals_run.RETRY_WAITS)
     assert run.stopped is not None
     assert "limite" in run.stopped
     assert saved(tmp_path) == run
     # A resposta que chegou antes do limite no juiz não se perde.
     assert [r.answer for r in run.results] == (["É um Wyrm [1]."] if limited == "juiz" else [])
     assert (tmp_path / "relatorio.html").exists()
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        httpx.Response(402, text="sem saldo"),
+        httpx.Response(429, text='{"error": {"type": "GoUsageLimitError"}}'),
+        httpx.Response(429, text='{"error": {"code": "insufficient_quota"}}'),
+        httpx.Response(429, text="limite", headers={"Retry-After": "3600"}),
+    ],
+    ids=["402", "limite do plano", "sem cota", "espera longa demais"],
+)
+async def test_limite_do_plano_para_sem_esperar(
+    start: Any, waits: list[float], response: httpx.Response
+) -> None:
+    provider = Provider(bom=lambda body: response)
+    run = new_run("bom", questions=5)
+
+    await start(run, provider)
+
+    assert waits == []
+    assert provider.called("bom") == 1
+    assert run.stopped is not None
 
 
 async def test_interrupcao_salva_o_que_ja_tem(start: Any, tmp_path: Path) -> None:
@@ -253,3 +333,68 @@ def test_modelos_que_servem() -> None:
 
     assert unusable("bom", models) is None
     assert unusable("embedding", models)
+
+
+async def test_juiz_nao_precisa_de_tools(start: Any) -> None:
+    provider = Provider(**{"sem-tools": lambda body: says(json.dumps(VERDICT))})
+    run = new_run("bom", judge="sem-tools")
+
+    await start(run, provider)
+
+    assert run.results[0].verdict is not None
+
+
+async def test_nenhum_modelo_que_sirva_e_erro_sem_gastar(start: Any, tmp_path: Path) -> None:
+    provider = Provider()
+
+    with pytest.raises(ValueError, match=r"inexistente.*não está na lista"):
+        await start(new_run("inexistente", "embedding"), provider)
+
+    assert provider.chats == []
+    assert list(tmp_path.iterdir()) == []
+
+
+async def test_codigo_de_saida(start: Any, waits: list[float]) -> None:
+    good_run, failed_run, stopped_run = new_run("bom"), new_run("bom", questions=4), new_run("bom")
+    await start(good_run, Provider())
+    await start(failed_run, Provider(bom=fails(500)))
+    await start(stopped_run, Provider(bom=fails(402)))
+
+    assert exit_code(good_run) == 0
+    assert exit_code(failed_run) == 1
+    assert exit_code(stopped_run) == 1
+
+
+def test_argumentos_vazios_usam_o_padrao() -> None:
+    run = new_run_from([], "modelo-do-env")
+
+    assert (run.models, run.repeat, run.judge) == (["modelo-do-env"], 1, evals_run.DEFAULT_JUDGE)
+    assert len(run.questions) >= 15
+    chosen = new_run_from(
+        ["--models", "a b a", "--only", "rei-palido, recusa-bolo", "--repeat", "2"], None
+    )
+    assert chosen.models == ["a", "b"]
+    assert [q.id for q in chosen.questions] == ["rei-palido", "recusa-bolo"]
+    assert chosen.repeat == 2
+    assert new_run_from(["--judge", "none"], "m").judge is None
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (["--only", ","], "ONLY"),
+        (["--only", " "], "ONLY"),
+        (["--repeat", "x"], "REPEAT"),
+        (["--repeat", "0"], "REPEAT"),
+        (["--repeat", "-1"], "REPEAT"),
+        (["--repeat", "1.5"], "REPEAT"),
+    ],
+)
+def test_argumento_invalido_explica_o_erro(args: list[str], message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        new_run_from(args, "modelo")
+
+
+def test_sem_modelo_nenhum() -> None:
+    with pytest.raises(ValueError, match="MODELS"):
+        new_run_from([], None)

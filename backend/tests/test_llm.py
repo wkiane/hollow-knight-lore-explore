@@ -77,6 +77,15 @@ async def test_limite_de_uso(status: int) -> None:
         await complete(FakeProvider(httpx.Response(status, text="limite")))
 
 
+async def test_limite_informa_quanto_esperar() -> None:
+    limited = httpx.Response(429, headers={"Retry-After": "7"}, text="limite")
+
+    with pytest.raises(LlmLimitError) as exc:
+        await complete(FakeProvider(limited))
+
+    assert exc.value.retry_after == "7"
+
+
 @pytest.mark.parametrize(
     "code", ["429", '"429"', "402", '"402"', '"rate_limit_exceeded"', '"insufficient_quota"']
 )
