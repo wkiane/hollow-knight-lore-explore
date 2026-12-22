@@ -22,7 +22,7 @@ from app.services.conversations import (
     save_turn,
 )
 from app.services.lore import replace_passages
-from tests.db import passage
+from tests.db import passage, wait_blocked
 
 SOURCE = {
     "number": 1,
@@ -325,3 +325,51 @@ async def test_mesmo_turno_simultaneo_nao_duplica(
     async with AsyncSession(engine) as db:
         _, turns = await saved(db, conversation_id)
     assert len(turns) == 1
+
+
+async def hold(db: AsyncSession, conversation_id: UUID, turn_id: UUID) -> None:
+    """Conversa com um turno, ainda sem commit."""
+    db.add(Conversation(id=conversation_id, title="t"))
+    db.add(Turn(id=turn_id, conversation_id=conversation_id, question="p", answer="r", sources=[]))
+    await db.flush()
+
+
+async def save_alone(engine: AsyncEngine, conversation_id: UUID, turn_id: UUID) -> None:
+    async with AsyncSession(engine) as db:
+        await save(db, conversation_id, turn_id)
+
+
+async def test_turnos_simultaneos_ficam_na_ordem_de_chegada(
+    engine: AsyncEngine, conversation_id: UUID
+) -> None:
+    first, second, third = uuid4(), uuid4(), uuid4()
+    async with asyncio.TaskGroup() as tasks, AsyncSession(engine) as blocker:
+        await hold(blocker, conversation_id, first)
+        tasks.create_task(save_alone(engine, conversation_id, second))
+        await wait_blocked(engine, blocker)
+        tasks.create_task(save_alone(engine, conversation_id, third))
+        await wait_blocked(engine, blocker, 2)
+        await blocker.commit()
+
+    async with AsyncSession(engine) as db:
+        _, turns = await saved(db, conversation_id)
+    assert [turn.id for turn in turns] == [first, second, third]
+
+
+async def test_mesmo_turno_ao_mesmo_tempo_em_duas_conversas_so_salva_um(
+    engine: AsyncEngine, conversation_id: UUID
+) -> None:
+    turn_id, other = uuid4(), uuid4()
+    async with AsyncSession(engine) as blocker:
+        await hold(blocker, conversation_id, turn_id)
+        late = asyncio.create_task(save_alone(engine, other, turn_id))
+        await wait_blocked(engine, blocker)
+        await blocker.commit()
+
+    with pytest.raises(TurnConflictError):
+        await late
+
+    async with AsyncSession(engine) as db:
+        _, turns = await saved(db, conversation_id)
+        assert [turn.id for turn in turns] == [turn_id]
+        assert await delete_conversation(db, other) is False

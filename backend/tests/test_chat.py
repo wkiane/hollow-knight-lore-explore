@@ -9,16 +9,17 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from pydantic import SecretStr
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.config import Settings
 from app.database import get_session
 from app.main import create_app
-from app.models import Turn
+from app.models import Conversation, Turn
 from app.routes.chat import get_previous_turns
 from app.services.chat import MAX_SEARCH_ROUNDS, Delta, Event, Searching, Sources, answer
 from app.services.conversations import get_conversation, save_turn
 from app.services.llm import Llm, LlmError
+from tests.db import wait_blocked
 from tests.llm import API_KEY, FakeProvider, call_part, chunk, says, searches
 
 CONVERSATION = UUID("7b0c5a52-9d0e-4a53-8a3c-0f3f6f1f2a11")
@@ -354,17 +355,11 @@ async def test_falha_ao_salvar_vira_error_sem_done(
     assert await get_conversation(lore, CONVERSATION) is None
 
 
-async def test_desconectar_no_meio_nao_salva(lore: AsyncSession, test_database_url: str) -> None:
-    gone = asyncio.Event()
-
-    async def endless() -> AsyncIterator[bytes]:
-        yield chunk(content="parcial").encode()
-        await gone.wait()
-        # Se ninguém cancelar, a resposta termina bem e seria salva.
-        await asyncio.sleep(0.2)
-        yield says("fim").encode()
-
-    request = [{"type": "http.request", "body": json.dumps(body()).encode(), "more_body": False}]
+async def post_until_gone(
+    app: FastAPI, body: dict[str, Any], gone: asyncio.Event, last_seen: bytes | None = None
+) -> None:
+    """Cliente que cai quando `gone` é marcado ou logo depois de receber `last_seen`."""
+    request = [{"type": "http.request", "body": json.dumps(body).encode(), "more_body": False}]
 
     async def receive() -> dict[str, Any]:
         if request:
@@ -373,10 +368,9 @@ async def test_desconectar_no_meio_nao_salva(lore: AsyncSession, test_database_u
         return {"type": "http.disconnect"}
 
     async def send(message: MutableMapping[str, Any]) -> None:
-        if b"parcial" in message.get("body", b""):
+        if last_seen and last_seen in message.get("body", b""):
             gone.set()
 
-    provider = FakeProvider(httpx.Response(200, content=endless()))
     scope = {
         "type": "http",
         "asgi": {"version": "3.0", "spec_version": "2.3"},
@@ -389,12 +383,50 @@ async def test_desconectar_no_meio_nao_salva(lore: AsyncSession, test_database_u
         "root_path": "",
         "headers": [(b"host", b"test"), (b"content-type", b"application/json")],
     }
-
     async with asyncio.timeout(5):
-        await app_with(test_database_url, provider.llm, lore)(scope, receive, send)
+        await app(scope, receive, send)
+
+
+async def test_desconectar_no_meio_nao_salva(lore: AsyncSession, test_database_url: str) -> None:
+    gone = asyncio.Event()
+
+    async def endless() -> AsyncIterator[bytes]:
+        yield chunk(content="parcial").encode()
+        await gone.wait()
+        # Se ninguém cancelar, a resposta termina bem e seria salva.
+        await asyncio.sleep(0.2)
+        yield says("fim").encode()
+
+    provider = FakeProvider(httpx.Response(200, content=endless()))
+
+    await post_until_gone(
+        app_with(test_database_url, provider.llm, lore), body(), gone, last_seen=b"parcial"
+    )
 
     assert gone.is_set()
     assert await get_conversation(lore, CONVERSATION) is None
+
+
+async def test_desconectar_enquanto_salva_nao_salva(
+    test_database_url: str, engine: AsyncEngine, conversation_id: UUID
+) -> None:
+    first, gone = uuid4(), asyncio.Event()
+    app = app_with(test_database_url, FakeProvider(says("ok")).llm)
+    request = body(conversation_id=str(conversation_id), turn_id=str(uuid4()))
+    async with AsyncSession(engine) as db:
+        await save_turn(db, conversation_id, first, "Quem?", "Ele.", [])
+
+    async with app.router.lifespan_context(app), AsyncSession(engine) as blocker:
+        await blocker.get(Conversation, conversation_id, with_for_update=True)
+        client = asyncio.create_task(post_until_gone(app, request, gone))
+        await wait_blocked(engine, blocker)
+        gone.set()
+        await client
+
+    async with AsyncSession(engine) as db:
+        found = await get_conversation(db, conversation_id)
+    assert found
+    assert [turn.id for turn in found[1]] == [first]
 
 
 async def test_nao_segura_conexao_do_banco_enquanto_a_ia_escreve(
