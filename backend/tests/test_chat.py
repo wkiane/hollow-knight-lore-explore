@@ -1,28 +1,35 @@
+import asyncio
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, MutableMapping, Sequence
 from contextlib import aclosing
 from typing import Any
+from uuid import UUID, uuid4
 
 import httpx
 import pytest
 from fastapi import FastAPI
+from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
 from app.database import get_session
 from app.main import create_app
+from app.models import Turn
+from app.routes.chat import get_previous_turns
 from app.services.chat import MAX_SEARCH_ROUNDS, Delta, Event, Searching, Sources, answer
+from app.services.conversations import get_conversation, save_turn
 from app.services.llm import Llm, LlmError
 from tests.llm import API_KEY, FakeProvider, call_part, chunk, says, searches
 
-CONVERSATION = "7b0c5a52-9d0e-4a53-8a3c-0f3f6f1f2a11"
-QUESTION = [{"role": "user", "content": "Quem é o Rei Pálido?"}]
+CONVERSATION = UUID("7b0c5a52-9d0e-4a53-8a3c-0f3f6f1f2a11")
+TURN = UUID("0d3c1f0e-6a55-4c0b-9f43-5a1b7f1f2a22")
+QUESTION = "Quem é o Rei Pálido?"
 
 
 async def ask(
-    db: AsyncSession, provider: FakeProvider, messages: list[dict[str, str]] = QUESTION
+    db: AsyncSession, provider: FakeProvider, turns: Sequence[Turn] = (), question: str = QUESTION
 ) -> list[Event]:
-    return [event async for event in answer(db, provider.llm, CONVERSATION, messages)]
+    return [event async for event in answer(db, provider.llm, CONVERSATION, turns, question)]
 
 
 def tool_results(body: dict[str, Any]) -> list[str]:
@@ -77,6 +84,7 @@ async def test_fonte_citada_so_no_rascunho_nao_conta(lore: AsyncSession) -> None
 
     assert isinstance(sources, Sources)
     assert [p.page for p in sources.cited.values()] == ["Myla"]
+    assert sources.answer == "Final [2]"
 
 
 @pytest.mark.parametrize(
@@ -88,7 +96,7 @@ async def test_argumentos_invalidos_nao_derrubam_a_resposta(
     bad_call = chunk(tool_calls=[call_part(0, arguments, "a")]) + chunk("tool_calls")
     provider = FakeProvider(bad_call, says("Tudo bem"))
 
-    assert await ask(lore, provider) == [Delta("Tudo bem"), Sources({})]
+    assert await ask(lore, provider) == [Delta("Tudo bem"), Sources({}, "Tudo bem")]
     call_message = provider.bodies[1]["messages"][-2]
     # O provedor pode recusar um histórico com JSON quebrado.
     assert call_message["tool_calls"][0]["function"]["arguments"] == "{}"
@@ -130,7 +138,7 @@ async def test_busca_escrita_como_texto_nao_chega_ao_cliente(
     received = ""
 
     with pytest.raises(LlmError):
-        async for event in answer(lore, provider.llm, CONVERSATION, QUESTION):
+        async for event in answer(lore, provider.llm, CONVERSATION, [], QUESTION):
             assert isinstance(event, Delta)
             received += event.text
 
@@ -139,9 +147,11 @@ async def test_busca_escrita_como_texto_nao_chega_ao_cliente(
 
 
 async def test_sinal_de_menor_comum_chega_inteiro(lore: AsyncSession) -> None:
-    *deltas, _ = await ask(lore, FakeProvider(says("a <", " b <", "< c", " <")))
+    *deltas, sources = await ask(lore, FakeProvider(says("a <", " b <", "< c", " <")))
 
     assert "".join(d.text for d in deltas if isinstance(d, Delta)) == "a < b << c <"
+    assert isinstance(sources, Sources)
+    assert sources.answer == "a < b << c <"
 
 
 async def test_rascunho_so_com_busca_invalida_vira_erro(lore: AsyncSession) -> None:
@@ -161,24 +171,32 @@ async def test_fontes_citadas_no_mesmo_colchete(lore: AsyncSession) -> None:
 async def test_resposta_antiga_so_com_marcadores_nao_vai_vazia(lore: AsyncSession) -> None:
     provider = FakeProvider(says("ok"))
 
-    await ask(lore, provider, [*QUESTION, {"role": "assistant", "content": "[1]"}, *QUESTION])
+    await ask(lore, provider, [Turn(question="Quem?", answer="[1]")])
 
     assert provider.bodies[0]["messages"][2]["content"].strip()
 
 
 async def test_tira_marcadores_so_das_respostas_antigas(lore: AsyncSession) -> None:
     provider = FakeProvider(says("ok"))
-    history = [
-        {"role": "user", "content": "E o item [1]?"},
-        {"role": "assistant", "content": "É o rei [1][3]. Fim [2, 4]."},
-        {"role": "user", "content": "E a filha dele?"},
-    ]
+    turn = Turn(question="E o item [1]?", answer="É o rei [1][3]. Fim [2, 4].")
 
-    await ask(lore, provider, history)
+    await ask(lore, provider, [turn], "E a filha dele?")
 
     system, *sent = provider.bodies[0]["messages"]
     assert system["role"] == "system"
-    assert [m["content"] for m in sent] == ["E o item [1]?", "É o rei. Fim.", "E a filha dele?"]
+    assert sent == [
+        {"role": "user", "content": "E o item [1]?"},
+        {"role": "assistant", "content": "É o rei. Fim."},
+        {"role": "user", "content": "E a filha dele?"},
+    ]
+
+
+async def test_corta_resposta_antiga_em_8000_caracteres(lore: AsyncSession) -> None:
+    provider = FakeProvider(says("ok"))
+
+    await ask(lore, provider, [Turn(question="Quem?", answer="a" * 8001)])
+
+    assert provider.bodies[0]["messages"][2]["content"] == "a" * 8000
 
 
 async def test_parar_de_ler_fecha_a_conexao_com_o_provedor(lore: AsyncSession) -> None:
@@ -195,7 +213,7 @@ async def test_parar_de_ler_fecha_a_conexao_com_o_provedor(lore: AsyncSession) -
     stream = Endless()
     provider = FakeProvider(httpx.Response(200, stream=stream))
 
-    async with aclosing(answer(lore, provider.llm, CONVERSATION, QUESTION)) as events:
+    async with aclosing(answer(lore, provider.llm, CONVERSATION, [], QUESTION)) as events:
         assert await anext(events) == Delta("a")
 
     assert stream.closed
@@ -223,8 +241,9 @@ async def post(app: FastAPI, body: Any) -> httpx.Response:
         return await client.post("/api/chat", json=body)
 
 
-def body(messages: Any = QUESTION, conversation_id: str = CONVERSATION) -> dict[str, Any]:
-    return {"conversation_id": conversation_id, "messages": messages}
+def body(**changes: Any) -> dict[str, Any]:
+    valid = {"conversation_id": str(CONVERSATION), "turn_id": str(TURN), "question": QUESTION}
+    return valid | changes
 
 
 def events_of(response: httpx.Response) -> list[tuple[str, Any]]:
@@ -266,7 +285,134 @@ async def test_post_chat_no_formato_do_contrato(lore: AsyncSession, test_databas
         ],
     }
     assert done == ("done", {})
-    assert provider.requests[0].headers["x-opencode-session"] == CONVERSATION
+    assert provider.requests[0].headers["x-opencode-session"] == str(CONVERSATION)
+
+
+async def test_done_so_vem_com_o_turno_salvo(lore: AsyncSession, test_database_url: str) -> None:
+    provider = FakeProvider(chunk(content="Rascunho") + searches("wyrm"), says("Um ", "Wyrm [1]"))
+
+    response = await post(app_with(test_database_url, provider.llm, lore), body())
+
+    events = events_of(response)
+    assert events[-1] == ("done", {})
+    found = await get_conversation(lore, CONVERSATION)
+    assert found
+    conversation, [turn] = found
+    assert conversation.title == QUESTION
+    assert (turn.id, turn.question, turn.answer) == (TURN, QUESTION, "Um Wyrm [1]")
+    assert turn.sources == dict(events)["sources"]["sources"]
+
+
+async def test_continuar_usa_o_historico_salvo_e_repetir_substitui(
+    lore: AsyncSession, test_database_url: str
+) -> None:
+    provider = FakeProvider(says("Um Wyrm [1]."), says("velha"), says("nova"))
+    app = app_with(test_database_url, provider.llm, lore)
+    second = body(turn_id=str(uuid4()), question="E a filha?")
+
+    for request in (body(), second, second):
+        assert events_of(await post(app, request))[-1] == ("done", {})
+
+    context = [
+        {"role": "user", "content": QUESTION},
+        {"role": "assistant", "content": "Um Wyrm."},
+        {"role": "user", "content": "E a filha?"},
+    ]
+    assert [sent["messages"][1:] for sent in provider.bodies[1:]] == [context, context]
+    found = await get_conversation(lore, CONVERSATION)
+    assert found
+    assert [turn.answer for turn in found[1]] == ["Um Wyrm [1].", "nova"]
+
+
+async def test_turno_de_outra_conversa_devolve_409(
+    lore: AsyncSession, test_database_url: str
+) -> None:
+    await save_turn(lore, uuid4(), TURN, "Quem?", "Ele.", [])
+    provider = FakeProvider()
+
+    response = await post(app_with(test_database_url, provider.llm, lore), body())
+
+    assert response.status_code == 409
+    error = response.json()["error"]
+    assert error["code"] == "CONFLICT"
+    assert error["message"] not in ("", "Conflict")
+    assert provider.requests == []
+
+
+async def test_falha_ao_salvar_vira_error_sem_done(
+    lore: AsyncSession, test_database_url: str
+) -> None:
+    await save_turn(lore, uuid4(), TURN, "Quem?", "Ele.", [])
+    app = app_with(test_database_url, FakeProvider(says("ok")).llm, lore)
+    # Como se o conflito surgisse depois da checagem inicial.
+    app.dependency_overrides[get_previous_turns] = lambda: []
+
+    events = events_of(await post(app, body()))
+
+    assert [name for name, _ in events] == ["delta", "sources", "error"]
+    assert events[-1][1]["error"]["code"] == "LLM_ERROR"
+    assert await get_conversation(lore, CONVERSATION) is None
+
+
+async def test_desconectar_no_meio_nao_salva(lore: AsyncSession, test_database_url: str) -> None:
+    gone = asyncio.Event()
+
+    async def endless() -> AsyncIterator[bytes]:
+        yield chunk(content="começo").encode()
+        await gone.wait()
+        # Se ninguém cancelar, a resposta termina bem e seria salva.
+        await asyncio.sleep(0.2)
+        yield says("fim").encode()
+
+    request = [{"type": "http.request", "body": json.dumps(body()).encode(), "more_body": False}]
+
+    async def receive() -> dict[str, Any]:
+        if request:
+            return request.pop()
+        await gone.wait()
+        return {"type": "http.disconnect"}
+
+    async def send(message: MutableMapping[str, Any]) -> None:
+        if "começo".encode() in message.get("body", b""):
+            gone.set()
+
+    provider = FakeProvider(httpx.Response(200, content=endless()))
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": "POST",
+        "scheme": "http",
+        "path": "/api/chat",
+        "raw_path": b"/api/chat",
+        "query_string": b"",
+        "root_path": "",
+        "headers": [(b"host", b"test"), (b"content-type", b"application/json")],
+    }
+
+    await app_with(test_database_url, provider.llm, lore)(scope, receive, send)
+
+    assert gone.is_set()
+    assert await get_conversation(lore, CONVERSATION) is None
+
+
+async def test_nao_segura_conexao_do_banco_enquanto_a_ia_escreve(
+    test_database_url: str, conversation_id: UUID
+) -> None:
+    in_use: list[int] = []
+
+    def reply(_: httpx.Request) -> httpx.Response:
+        in_use.append(app.state.engine.pool.checkedout())
+        return httpx.Response(200, text=searches("wyrm") if len(in_use) == 1 else says("ok"))
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+    app = app_with(test_database_url, Llm(http, SecretStr(API_KEY), "modelo-x"))
+
+    async with app.router.lifespan_context(app):
+        request = body(conversation_id=str(conversation_id), turn_id=str(uuid4()))
+        assert events_of(await post(app, request))[-1] == ("done", {})
+
+    assert in_use == [0, 0]
 
 
 @pytest.mark.parametrize(
@@ -292,12 +438,14 @@ async def test_falha_da_ia_encerra_com_error_sem_done(
     assert data["error"]["message"]
     assert "done" not in dict(events)
     assert "detalhe interno" not in response.text
+    assert await get_conversation(lore, CONVERSATION) is None
 
 
 async def test_falha_do_banco_no_meio(caplog: pytest.LogCaptureFixture) -> None:
-    provider = FakeProvider(searches("wyrm"))
+    app = app_with("postgresql+psycopg://u:p@127.0.0.1:1/x", FakeProvider(searches("wyrm")).llm)
+    app.dependency_overrides[get_previous_turns] = lambda: []
 
-    response = await post(app_with("postgresql+psycopg://u:p@127.0.0.1:1/x", provider.llm), body())
+    response = await post(app, body())
 
     searching, (name, data) = events_of(response)
     assert searching == ("searching", {"query": "wyrm"})
@@ -306,43 +454,41 @@ async def test_falha_do_banco_no_meio(caplog: pytest.LogCaptureFixture) -> None:
     assert "OperationalError" in caplog.text
 
 
-def turns(count: int) -> list[dict[str, str]]:
-    return [{"role": ("user", "assistant")[i % 2], "content": "oi"} for i in range(count)]
+async def test_banco_fora_do_ar_antes_do_stream() -> None:
+    provider = FakeProvider()
+
+    response = await post(app_with("postgresql+psycopg://u:p@127.0.0.1:1/x", provider.llm), body())
+
+    assert response.status_code == 500
+    assert response.json()["error"]["code"] == "INTERNAL_ERROR"
+    assert provider.requests == []
 
 
-@pytest.mark.parametrize(
-    "messages",
-    [
-        turns(19),
-        [{"role": "user", "content": f"  {'a' * 1000}  "}],
-        [*turns(1), {"role": "assistant", "content": "a" * 8000}, *turns(1)],
-    ],
-    ids=["19 mensagens", "user com 1000", "assistant com 8000"],
-)
+@pytest.mark.parametrize("question", ["a", f"  {'a' * 1000}  "])
 async def test_post_chat_aceita_os_limites(
-    lore: AsyncSession, test_database_url: str, messages: Any
+    lore: AsyncSession, test_database_url: str, question: str
 ) -> None:
-    app = app_with(test_database_url, FakeProvider(says("ok")).llm, lore)
+    provider = FakeProvider(says("ok"))
 
-    assert (await post(app, body(messages))).status_code == 200
+    response = await post(app_with(test_database_url, provider.llm, lore), body(question=question))
+
+    assert events_of(response)[-1] == ("done", {})
+    assert provider.bodies[0]["messages"][-1]["content"] == question.strip()
 
 
 @pytest.mark.parametrize(
     "invalid",
     [
-        {"messages": QUESTION},
-        {"conversation_id": CONVERSATION},
+        {"conversation_id": str(CONVERSATION), "messages": [{"role": "user", "content": "oi"}]},
         body(conversation_id="abc"),
-        body([]),
-        body(turns(2)),
-        body(turns(21)),
-        body(turns(2)[1:]),
-        body(turns(1) * 3),
-        body([{"role": "system", "content": "oi"}]),
-        body([{"role": "user"}]),
-        body([{"role": "user", "content": "   "}]),
-        body([{"role": "user", "content": "a" * 1001}]),
-        body([*turns(1), {"role": "assistant", "content": "a" * 8001}, *turns(1)]),
+        body(conversation_id=None),
+        body(turn_id="abc"),
+        body(turn_id=None),
+        body(question=None),
+        body(question=""),
+        body(question="   "),
+        body(question="a" * 1001),
+        body(question="\ud800"),
     ],
 )
 async def test_post_chat_input_invalido(test_database_url: str, invalid: dict[str, Any]) -> None:

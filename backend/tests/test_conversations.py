@@ -6,8 +6,8 @@ from uuid import UUID, uuid4
 
 import httpx
 import pytest
-from sqlalchemy import delete, event, func, select
-from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
+from sqlalchemy import event, func, select
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from app.config import Settings
 from app.database import get_session
@@ -293,22 +293,7 @@ async def test_conversation_id_ruim(
     assert error["message"] not in ("", "Not Found")
 
 
-# Concorrência: conexões separadas e commit de verdade, então a limpeza é pelo id.
-
-
-@pytest.fixture
-async def engine(test_database_url: str) -> AsyncIterator[AsyncEngine]:
-    engine = create_async_engine(test_database_url, pool_size=10)
-    yield engine
-    await engine.dispose()
-
-
-@pytest.fixture
-async def conversation_id(engine: AsyncEngine) -> AsyncIterator[UUID]:
-    id_ = uuid4()
-    yield id_
-    async with engine.begin() as conn:
-        await conn.execute(delete(Conversation).where(Conversation.id == id_))
+# Concorrência: conexões separadas e commit de verdade.
 
 
 async def save_together(engine: AsyncEngine, conversation_id: UUID, turn_ids: list[UUID]) -> None:
