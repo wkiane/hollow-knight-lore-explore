@@ -2,6 +2,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, MutableMapping, Sequence
 from contextlib import aclosing
+from dataclasses import replace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -20,7 +21,7 @@ from app.services.chat import MAX_SEARCH_ROUNDS, Delta, Event, Searching, Source
 from app.services.conversations import delete_conversation, get_conversation, save_turn
 from app.services.llm import Llm, LlmError
 from tests.db import wait_blocked
-from tests.llm import API_KEY, FakeProvider, call_part, chunk, says, searches
+from tests.llm import API_KEY, FakeProvider, call_part, chunk, says, searches, uses
 
 CONVERSATION = UUID("7b0c5a52-9d0e-4a53-8a3c-0f3f6f1f2a11")
 TURN = UUID("0d3c1f0e-6a55-4c0b-9f43-5a1b7f1f2a22")
@@ -353,6 +354,99 @@ async def test_parar_de_ler_fecha_a_conexao_com_o_provedor(lore: AsyncSession) -
     assert len(provider.requests) == 1
 
 
+async def usage_of(db: AsyncSession, *replies: str) -> Any:
+    *_, sources = await ask(db, FakeProvider(*replies))
+    assert isinstance(sources, Sources)
+    return sources.usage
+
+
+async def test_consumo_soma_buscas_rascunho_e_resposta(lore: AsyncSession) -> None:
+    usage = await usage_of(
+        lore,
+        uses(1000, 20) + searches("wyrm"),
+        uses(2000, 30) + chunk(content="Rascunho") + searches("myla"),
+        uses(3000, 0) + says("Fim"),
+    )
+
+    assert usage == {"input_tokens": 6000, "output_tokens": 50}
+
+
+@pytest.mark.parametrize("missing", [0, 1], ids=["na busca", "na resposta"])
+async def test_uma_chamada_sem_consumo_anula_a_soma(lore: AsyncSession, missing: int) -> None:
+    replies = [searches("wyrm"), says("Fim")]
+    replies[1 - missing] = uses(1000, 20) + replies[1 - missing]
+
+    assert await usage_of(lore, *replies) is None
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        "null",
+        "[]",
+        "{}",
+        "7",
+        '"muito"',
+        "[1, 2]",
+        '{"prompt_tokens": 5}',
+        *[
+            f'{{"prompt_tokens": 5, "completion_tokens": {value}}}'
+            for value in ("null", "-1", "1.5", '"12"', "true", "[]", "{}", "Infinity")
+        ],
+    ],
+)
+async def test_consumo_invalido_nao_derruba_a_resposta(lore: AsyncSession, usage: str) -> None:
+    provider = FakeProvider(
+        uses(1000, 20) + searches("wyrm"), f'data: {{"usage": {usage}}}\n\n' + says("Fim")
+    )
+
+    assert (await ask(lore, provider))[1:] == [Delta("Fim"), Sources({}, "Fim", None)]
+
+
+async def test_consumo_bruto_continua_chegando_a_quem_o_pediu(lore: AsyncSession) -> None:
+    provider = FakeProvider(uses(1000, 20) + searches("wyrm"), uses(None, "x") + says("Fim"))
+    seen: list[dict[str, Any]] = []
+    llm = replace(provider.llm, on_usage=seen.append)
+
+    *_, sources = [event async for event in answer(lore, llm, CONVERSATION, [], QUESTION)]
+
+    assert sources == Sources({}, "Fim", None)
+    assert seen == [
+        {"prompt_tokens": 1000, "completion_tokens": 20},
+        {"prompt_tokens": None, "completion_tokens": "x"},
+    ]
+
+
+def simultaneous_llm() -> Llm:
+    """Um Llm para duas perguntas, "1" e "2": cada rodada só sai com as duas à espera."""
+    barrier = asyncio.Barrier(2)
+
+    async def reply(request: httpx.Request) -> httpx.Response:
+        messages = json.loads(request.content)["messages"]
+        question = next(int(m["content"]) for m in messages if m["role"] == "user")
+        await barrier.wait()
+        # Busca inválida: não passa pelo banco, que aqui é uma sessão só.
+        bad_call = chunk(tool_calls=[call_part(0, "{", "a")]) + chunk("tool_calls")
+        last = says("ok") if messages[-1]["role"] == "tool" else bad_call
+        return httpx.Response(200, text=uses(question * 100, question) + last)
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+    return Llm(http, SecretStr(API_KEY), "modelo-x")
+
+
+async def test_perguntas_simultaneas_nao_misturam_o_consumo(db: AsyncSession) -> None:
+    llm = simultaneous_llm()
+
+    async def one(question: str) -> Event:
+        return [event async for event in answer(db, llm, uuid4(), [], question)][-1]
+
+    async with asyncio.timeout(5):
+        first, second = await asyncio.gather(one("1"), one("2"))
+
+    assert first == Sources({}, "ok", {"input_tokens": 200, "output_tokens": 2})
+    assert second == Sources({}, "ok", {"input_tokens": 400, "output_tokens": 4})
+
+
 # Rota
 
 
@@ -417,7 +511,7 @@ async def test_post_chat_no_formato_do_contrato(lore: AsyncSession, test_databas
             }
         ],
     }
-    assert done == ("done", {})
+    assert done == ("done", {"usage": None})
     assert provider.requests[0].headers["x-opencode-session"] == str(CONVERSATION)
 
 
@@ -427,7 +521,7 @@ async def test_done_so_vem_com_o_turno_salvo(lore: AsyncSession, test_database_u
     response = await post(app_with(test_database_url, provider.llm, lore), body())
 
     events = events_of(response)
-    assert events[-1] == ("done", {})
+    assert events[-1] == ("done", {"usage": None})
     found = await get_conversation(lore, CONVERSATION)
     assert found
     conversation, [turn] = found
@@ -444,7 +538,7 @@ async def test_continuar_usa_o_historico_salvo_e_repetir_substitui(
     second = body(turn_id=str(uuid4()), question="E a filha?")
 
     for request in (body(), second, second):
-        assert events_of(await post(app, request))[-1] == ("done", {})
+        assert events_of(await post(app, request))[-1] == ("done", {"usage": None})
 
     context = [
         {"role": "user", "content": QUESTION},
@@ -455,6 +549,63 @@ async def test_continuar_usa_o_historico_salvo_e_repetir_substitui(
     found = await get_conversation(lore, CONVERSATION)
     assert found
     assert [turn.answer for turn in found[1]] == ["Um Wyrm [1].", "nova"]
+
+
+async def saved_usage(app: FastAPI, conversation_id: UUID = CONVERSATION) -> list[Any]:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get(f"/api/conversations/{conversation_id}")
+    return [turn["usage"] for turn in response.json()["turns"]]
+
+
+async def test_done_traz_o_consumo_salvo_e_repetir_substitui(
+    lore: AsyncSession, test_database_url: str
+) -> None:
+    provider = FakeProvider(
+        uses(1000, 20) + searches("wyrm"),
+        uses(2000, 30) + says("Um Wyrm [1]"),
+        uses(500, 5) + says("nova"),
+        # Uma chamada sem consumo e uma com consumo inválido.
+        searches("wyrm"),
+        uses(2000, 30) + says("sem consumo"),
+        uses(1000, 20) + searches("wyrm"),
+        uses("2000", -1) + says("inválido"),
+    )
+    app = app_with(test_database_url, provider.llm, lore)
+
+    for usage in (
+        {"input_tokens": 3000, "output_tokens": 50},
+        {"input_tokens": 500, "output_tokens": 5},
+        None,
+        None,
+    ):
+        assert events_of(await post(app, body()))[-1] == ("done", {"usage": usage})
+        lore.expire_all()
+        assert await saved_usage(app) == [usage]
+
+
+async def test_pedidos_simultaneos_nao_misturam_o_consumo(
+    test_database_url: str, engine: AsyncEngine, conversation_id: UUID
+) -> None:
+    app = app_with(test_database_url, simultaneous_llm())
+    # Já existe: os dois pedidos salvam na mesma conversa.
+    async with AsyncSession(engine) as db:
+        db.add(Conversation(id=conversation_id, title="t"))
+        await db.commit()
+
+    async def one(question: str) -> Any:
+        request = body(
+            conversation_id=str(conversation_id), turn_id=str(uuid4()), question=question
+        )
+        return events_of(await post(app, request))[-1][1]["usage"]
+
+    async with app.router.lifespan_context(app), asyncio.timeout(5):
+        first, second = await asyncio.gather(one("1"), one("2"))
+        saved = await saved_usage(app, conversation_id)
+
+    assert first == {"input_tokens": 200, "output_tokens": 2}
+    assert second == {"input_tokens": 400, "output_tokens": 4}
+    assert sorted(saved, key=lambda usage: usage["input_tokens"]) == [first, second]
 
 
 async def test_turno_de_outra_conversa_devolve_409(
@@ -595,7 +746,7 @@ async def test_nao_segura_conexao_do_banco_enquanto_a_ia_escreve(
 
     async with app.router.lifespan_context(app):
         request = body(conversation_id=str(conversation_id), turn_id=str(uuid4()))
-        assert events_of(await post(app, request))[-1] == ("done", {})
+        assert events_of(await post(app, request))[-1] == ("done", {"usage": None})
 
     assert in_use == [0, 0]
 
@@ -657,7 +808,7 @@ async def test_post_chat_aceita_os_limites(
 
     response = await post(app_with(test_database_url, provider.llm, lore), body(question=question))
 
-    assert events_of(response)[-1] == ("done", {})
+    assert events_of(response)[-1] == ("done", {"usage": None})
     assert provider.bodies[0]["messages"][-1]["content"] == question.strip()
 
 

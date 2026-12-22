@@ -4,14 +4,14 @@ import json
 import re
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import aclosing
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import BaseModel, StringConstraints, ValidationError
+from pydantic import BaseModel, Field, StringConstraints, ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Passage, Turn
+from app.models import Passage, Turn, Usage
 from app.services.llm import Llm, LlmError, ToolCall
 from app.services.lore import search_passages
 
@@ -129,6 +129,8 @@ class Sources:
 
     cited: dict[int, Passage]
     answer: str
+    # De todas as chamadas à IA, ou None se faltou o de alguma.
+    usage: Usage | None = None
 
 
 type Event = Searching | Delta | Sources
@@ -136,6 +138,14 @@ type Event = Searching | Delta | Sources
 
 class _SearchArguments(BaseModel):
     query: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+
+
+type _Tokens = Annotated[int, Field(strict=True, ge=0)]
+
+
+class _CallUsage(BaseModel):
+    prompt_tokens: _Tokens
+    completion_tokens: _Tokens
 
 
 async def answer(
@@ -149,6 +159,15 @@ async def answer(
     messages.append({"role": "user", "content": question})
     passages: dict[int, Passage] = {}  # por id; a posição define o número da citação
     text = ""
+    reported: list[dict[str, Any]] = []
+
+    def on_usage(usage: dict[str, Any]) -> None:
+        reported.append(usage)
+        if llm.on_usage:
+            llm.on_usage(usage)
+
+    # Uma cópia: o `llm` é o mesmo para todas as perguntas simultâneas.
+    counted_llm = replace(llm, on_usage=on_usage)
 
     for round_number in range(MAX_SEARCH_ROUNDS + 1):
         last_round = round_number == MAX_SEARCH_ROUNDS
@@ -157,7 +176,7 @@ async def answer(
             messages.append({"role": "system", "content": LAST_ROUND_PROMPT})
         round_text = held = ""
         calls: list[ToolCall] = []
-        stream = llm.stream(
+        stream = counted_llm.stream(
             str(conversation_id),
             messages,
             tools=[SEARCH_TOOL],
@@ -209,7 +228,24 @@ async def answer(
     if not text.strip():
         raise LlmError("resposta vazia")
     cited = {number for group in re.findall(CITATION, text) for number in re.findall(r"\d+", group)}
-    yield Sources({n: p for n, p in enumerate(passages.values(), start=1) if str(n) in cited}, text)
+    yield Sources(
+        {n: p for n, p in enumerate(passages.values(), start=1) if str(n) in cited},
+        text,
+        _total_usage(reported, calls_made=round_number + 1),
+    )
+
+
+def _total_usage(reported: list[dict[str, Any]], calls_made: int) -> Usage | None:
+    if len(reported) != calls_made:
+        return None
+    try:
+        usages = [_CallUsage.model_validate(usage) for usage in reported]
+    except ValidationError:
+        return None
+    return {
+        "input_tokens": sum(usage.prompt_tokens for usage in usages),
+        "output_tokens": sum(usage.completion_tokens for usage in usages),
+    }
 
 
 def repeats_name(before: str, inside: str) -> bool:

@@ -34,6 +34,12 @@ def searches(*queries: str) -> str:
     return chunk(tool_calls=parts) + chunk("tool_calls") + "data: [DONE]\n\n"
 
 
+def uses(prompt_tokens: Any, completion_tokens: Any) -> str:
+    """Consumo da chamada: vem antes de `says` ou `searches`, que encerram o stream."""
+    usage = {"prompt_tokens": prompt_tokens, "completion_tokens": completion_tokens}
+    return f"data: {json.dumps({'usage': usage})}\n\n"
+
+
 class FakeProvider:
     def __init__(self, *replies: str | httpx.Response | Exception) -> None:
         self.replies = list(replies)

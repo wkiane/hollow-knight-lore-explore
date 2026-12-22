@@ -68,7 +68,7 @@ async def chat(
                         yield ServerSentEvent(event="searching", data={"query": query})
                     case Delta(text):
                         yield ServerSentEvent(event="delta", data={"text": text})
-                    case Sources(cited, text):
+                    case Sources(cited, text, usage):
                         sources = [
                             Source(number=n, **SearchResult.model_validate(p).model_dump())
                             for n, p in cited.items()
@@ -84,8 +84,9 @@ async def chat(
                             text,
                             [source.model_dump() for source in sources],
                             created_at,
+                            usage,
                         )
-        yield ServerSentEvent(event="done", data={})
+                        yield ServerSentEvent(event="done", data={"usage": usage})
     except LlmLimitError as exc:
         logger.warning("limite da IA: %s", exc)
         yield _error("LLM_LIMIT", "limite de uso da IA atingido; tente mais tarde")

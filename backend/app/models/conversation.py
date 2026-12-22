@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Any
+from typing import Any, TypedDict
 from uuid import UUID
 
 from sqlalchemy import BigInteger, DateTime, ForeignKey, Identity, Index, func
@@ -7,6 +7,13 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
+
+
+class Usage(TypedDict):
+    """Tokens gastos numa resposta."""
+
+    input_tokens: int
+    output_tokens: int
 
 
 class Conversation(Base):
@@ -36,5 +43,7 @@ class Turn(Base):
     answer: Mapped[str]
     # Cópia, e não FK: import-wiki apaga e recria os trechos.
     sources: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    # NULL: o provedor não informou, ou o turno é de antes da coluna.
+    usage: Mapped[Usage | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
