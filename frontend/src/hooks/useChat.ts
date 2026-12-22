@@ -87,10 +87,10 @@ export function useChat(refreshList: () => Promise<ConversationSummary[] | null>
     stream.current = current;
     const conversationId = state.conversationId;
     try {
-      await streamChat({ conversation_id: conversationId, turn_id: id, question }, current.signal, (event) =>
+      const usage = await streamChat({ conversation_id: conversationId, turn_id: id, question }, current.signal, (event) =>
         dispatch({ type: 'EVENT', id, event }),
       );
-      dispatch({ type: 'DONE', id });
+      dispatch({ type: 'DONE', id, usage });
       writeConversationUrl(conversationId, 'replace');
       void refreshList();
     } catch (error) {

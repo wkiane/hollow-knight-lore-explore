@@ -1,6 +1,7 @@
 import type { Turn } from '../types/chat';
 import AnswerText from './AnswerText';
 import SourceList from './SourceList';
+import TokenUsage from './TokenUsage';
 import TurnError from './TurnError';
 
 type TurnViewProps = {
@@ -28,6 +29,7 @@ export default function TurnView({ turn, onRetry }: TurnViewProps) {
 
       <div className="mt-5" aria-busy={streaming}>
         <AnswerText text={turn.answer} sources={turn.sources} onCite={showSource} />
+        {turn.usage && <TokenUsage usage={turn.usage} />}
 
         {streaming && (
           <p className="mt-3 flex items-center gap-3 text-mist">

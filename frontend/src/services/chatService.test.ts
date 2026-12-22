@@ -31,6 +31,15 @@ describe('streamChat', () => {
   });
 
   it.each([
+    ['com usage', { usage: { input_tokens: 4210, output_tokens: 312 } }, { input_tokens: 4210, output_tokens: 312 }],
+    ['com usage null', { usage: null }, null],
+    ['vazio, da API antiga', {}, null],
+  ])('resolve o done %s', async (_, data, expected) => {
+    stub(sseResponse(sse('done', data)));
+    await expect(run().promise).resolves.toEqual(expected);
+  });
+
+  it.each([
     [409, 'CONFLICT'],
     [422, 'VALIDATION_ERROR'],
     [503, 'SERVICE_UNAVAILABLE'],

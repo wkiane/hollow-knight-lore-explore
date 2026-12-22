@@ -10,6 +10,9 @@ export type Source = {
   revision_id: number;
 };
 
+/** Tokens gastos numa resposta. O total é a soma, feita aqui no cliente. */
+export type Usage = { input_tokens: number; output_tokens: number };
+
 export type ChatRequest = { conversation_id: string; turn_id: string; question: string };
 
 /** Eventos de conteúdo. `done` e `error` viram resolve/reject do service. */
@@ -27,4 +30,6 @@ export type Turn = {
   sources: Source[];
   status: 'streaming' | 'done' | 'stopped' | 'error';
   errorCode: string | null;
+  /** Só respostas prontas têm; null quando o consumo não é conhecido. */
+  usage: Usage | null;
 };

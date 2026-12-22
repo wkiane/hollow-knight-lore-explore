@@ -5,7 +5,7 @@ import { sse, sseResponse } from '../test/sseResponse';
 import type { ChatRequest } from '../types/chat';
 import ChatPage from './ChatPage';
 
-const answer = (text: string) =>
+const answer = (text: string, done: unknown = {}) =>
   sseResponse(
     sse('delta', { text }),
     sse('sources', {
@@ -22,7 +22,7 @@ const answer = (text: string) =>
         },
       ],
     }),
-    sse('done', {}),
+    sse('done', done),
   );
 
 /** Só o chat usa o mock do teste; a lista de conversas vem sempre vazia. */
@@ -96,6 +96,74 @@ describe('ChatPage', () => {
     expect(await screen.findByText('Agora foi.')).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Conversa' })).getAllByRole('heading', { level: 2 })).toHaveLength(1);
     expect(sent(fetch, 1)).toEqual(sent(fetch, 0));
+  });
+
+  const usage = { input_tokens: 4210, output_tokens: 312 };
+  const tokens = () => screen.queryByText((_, el) => el?.tagName === 'P' && /tokens/.test(el.textContent));
+
+  it('mostra os tokens antes das fontes, sem anunciá-los', async () => {
+    stubChat(vi.fn().mockResolvedValue(answer('Oi [1].', { usage })));
+    render(<ChatPage />);
+    await userEvent.type(field(), 'um{Enter}');
+
+    await screen.findByRole('heading', { name: 'Fontes' });
+    expect(tokens()).toHaveTextContent(/^4\.522 tokens · 4\.210 de entrada · 312 de saída$/);
+    expect(tokens()!.compareDocumentPosition(screen.getByRole('heading', { name: 'Fontes' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(chatStatus()).toHaveTextContent(/^Resposta pronta\.$/);
+  });
+
+  it.each([{ usage: null }, {}])('done %j não mostra linha de tokens', async (done) => {
+    stubChat(vi.fn().mockResolvedValue(answer('Oi.', done)));
+    render(<ChatPage />);
+    await userEvent.type(field(), 'um{Enter}');
+
+    await screen.findByRole('heading', { name: 'Fontes' });
+    expect(tokens()).not.toBeInTheDocument();
+  });
+
+  it('sem tokens no erro; tentar de novo troca o número', async () => {
+    const fetch = vi
+      .fn()
+      .mockResolvedValueOnce(sseResponse(sse('delta', { text: 'meio' }), sse('error', { error: { code: 'LLM_ERROR' } })))
+      .mockResolvedValueOnce(answer('Foi.', { usage }));
+    stubChat(fetch);
+    render(<ChatPage />);
+    await userEvent.type(field(), 'um{Enter}');
+
+    const retry = await screen.findByRole('button', { name: 'Tentar de novo' });
+    expect(tokens()).not.toBeInTheDocument();
+    await userEvent.click(retry);
+    await screen.findByText(/^Foi\./);
+    expect(tokens()).toHaveTextContent('4.522 tokens');
+  });
+
+  it('resposta interrompida não mostra tokens, e a nova tentativa mostra', async () => {
+    const fetch = vi
+      .fn()
+      .mockImplementationOnce((_url: string, init: RequestInit) =>
+        Promise.resolve(
+          new Response(
+            new ReadableStream({
+              start(c) {
+                c.enqueue(new TextEncoder().encode(sse('delta', { text: 'meio' })));
+                init.signal!.addEventListener('abort', () => c.error(init.signal!.reason));
+              },
+            }),
+          ),
+        ),
+      )
+      .mockResolvedValueOnce(answer('Foi.', { usage }));
+    stubChat(fetch);
+    render(<ChatPage />);
+    await userEvent.type(field(), 'um{Enter}');
+    await screen.findByText('meio');
+    expect(tokens()).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Parar' }));
+    expect(tokens()).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
+    await screen.findByText(/^Foi\./);
+    expect(tokens()).toHaveTextContent('4.522 tokens');
   });
 
   it('bloqueia novo envio, para a resposta e começa outra conversa', async () => {
