@@ -6,7 +6,7 @@ Você pergunta, a IA busca trechos da wiki no Postgres, responde só com base ne
 
 ## O chat
 
-A tela `/` (http://localhost:5173) é o chat:
+A tela `/` (http://localhost:5180) é o chat:
 
 - Comece por uma das perguntas sugeridas ou escreva a sua (até 1000 caracteres). Enter envia; Shift+Enter quebra a linha.
 - A resposta chega aos poucos. Antes dela, a tela mostra o que a IA está buscando.
@@ -51,12 +51,12 @@ A API tem os endpoints `POST /api/chat` (resposta em streaming, por SSE), `GET /
 
    | Variável | Para quê |
    |---|---|
-   | `APP_PORT` | porta da API (3000) |
+   | `APP_PORT` | porta da API (3100) |
    | `DATABASE_URL` | banco de dev |
    | `TEST_DATABASE_URL` | banco de testes |
    | `REDIS_ADDR` | endereço do Redis |
    | `REDIS_PREFIX` | prefixo de chaves e filas |
-   | `CORS_ORIGINS` | opcional; lista separada por vírgula; padrão `http://localhost:5173`; `*` é recusado |
+   | `CORS_ORIGINS` | opcional; lista separada por vírgula; padrão `http://localhost:5180`; `*` é recusado |
    | `OPENCODE_API_KEY` | chave do OpenCode Go (segredo) |
    | `LLM_MODEL` | modelo da IA; em uso: `deepseek-v4.1-flash` |
 
@@ -79,7 +79,7 @@ A API tem os endpoints `POST /api/chat` (resposta em streaming, por SSE), `GET /
    make dev
    ```
 
-   O comando liga os containers Postgres e Redis, instala as dependências que faltarem e sobe a API (http://localhost:3000) e o frontend (http://localhost:5173) juntos. Ctrl+C para os dois; se um cair, o outro também para. Se a porta 3000 ou 5173 já estiver em uso, ele avisa e não sobe.
+   O comando liga os containers Postgres e Redis, instala as dependências que faltarem e sobe a API (http://localhost:3100) e o frontend (http://localhost:5180) juntos. Ctrl+C para os dois; se um cair, o outro também para. Se a porta 3100 ou 5180 já estiver em uso, ele avisa e não sobe.
 
    Alternativa, em dois terminais:
 
@@ -89,17 +89,17 @@ A API tem os endpoints `POST /api/chat` (resposta em streaming, por SSE), `GET /
    cd frontend && npm install && npm run dev  # frontend
    ```
 
-   A API sobe mesmo com o Postgres fora do ar; nesse caso `/api/health` responde 503. Para apontar o frontend para outra API, copie `frontend/.env.example` para `frontend/.env` e ajuste `VITE_API_URL` (padrão `http://localhost:3000/api`).
+   A API sobe mesmo com o Postgres fora do ar; nesse caso `/api/health` responde 503. Para apontar o frontend para outra API, copie `frontend/.env.example` para `frontend/.env` e ajuste `VITE_API_URL` (padrão `http://localhost:3100/api`).
 
 4. Confira:
 
    ```bash
-   curl -i http://localhost:3000/api/health
+   curl -i http://localhost:3100/api/health
    ```
 
-   Esperado: `200` com `{"status":"ok","checks":{"database":"ok","redis":"ok"}}`. Se Postgres ou Redis cair, vem `503` com `"status":"degraded"` (cada check tem timeout de 2s). A documentação interativa da API fica em http://localhost:3000/docs.
+   Esperado: `200` com `{"status":"ok","checks":{"database":"ok","redis":"ok"}}`. Se Postgres ou Redis cair, vem `503` com `"status":"degraded"` (cada check tem timeout de 2s). A documentação interativa da API fica em http://localhost:3100/docs.
 
-   Depois abra http://localhost:5173 e faça uma pergunta.
+   Depois abra http://localhost:5180 e faça uma pergunta.
 
 ## Textos da lore
 
@@ -108,7 +108,7 @@ Os textos vêm da [Hollow Knight Wiki](https://hollowknight.wiki/), sob [CC BY-S
 Dá para buscar os trechos direto, sem IA. Os textos são em inglês, então busque em inglês:
 
 ```bash
-curl 'http://localhost:3000/api/search?q=pale+king&limit=3'
+curl 'http://localhost:3100/api/search?q=pale+king&limit=3'
 ```
 
 Primeiro vêm os trechos com todos os termos. Se nenhum tiver todos, vêm os que têm parte deles.
@@ -119,7 +119,8 @@ Primeiro vêm os trechos com todos os termos. Se nenhum tiver todos, vêm os que
 - Chat responde 503 (a tela diz que a IA não está configurada): falta `OPENCODE_API_KEY` ou `LLM_MODEL` no `backend/.env`. Preencha e reinicie a API.
 - Chat falha com 401 no log, mesmo com o `.env` certo: há outra `OPENCODE_API_KEY` no ambiente do shell (ex.: `~/.bashrc`). Se a API sobe sem o `make`, a variável de ambiente vence o `.env`. Use `make dev` (na raiz) ou `make run` (em `backend/`), que usam a do `.env`.
 - Chat falha e o banco é novo: faltou importar os textos (passo 2).
-- "Porta já em uso" no `make dev`: pare o processo antigo. Descubra qual é com `ss -ltnp | grep :5173` (ou `:3000`).
+- Seu `backend/.env` é anterior à troca de portas: mude `APP_PORT` para `3100` e `CORS_ORIGINS` para `http://localhost:5180`.
+- "Porta já em uso" no `make dev`: pare o processo antigo. Descubra qual é com `ss -ltnp | grep :5180` (ou `:3100`).
 
 ## Limitações
 
@@ -131,7 +132,6 @@ Primeiro vêm os trechos com todos os termos. Se nenhum tiver todos, vêm os que
 Na raiz, backend e frontend juntos:
 
 ```bash
-make install   # só na primeira vez: dependências do frontend
 make test
 make lint   # lint e tipos
 ```
