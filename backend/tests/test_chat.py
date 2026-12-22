@@ -180,12 +180,22 @@ async def test_sinal_de_menor_comum_chega_inteiro(lore: AsyncSession) -> None:
         ("o Hollow Knight  (hollow knight) caiu", "o Hollow Knight caiu"),
         ("a “Hornet” [1] (“Hornet”) luta", "a “Hornet” [1] luta"),
         ("a Hornet (Hornet [1][2]) luta", "a Hornet [1][2] luta"),
+        ("Mas Hornet (Hornet) o enfrenta.", "Mas Hornet o enfrenta."),
+        ("Ele caiu. Quando Hornet (Hornet) chega", "Ele caiu. Quando Hornet chega"),
+        ("Fim\n\nPorém Quirrel (Quirrel) sai", "Fim\n\nPorém Quirrel sai"),
+        ("Caiu. [1] Mas Hornet (Hornet) luta", "Caiu. [1] Mas Hornet luta"),
+        ("Caiu [1]. Mas Hornet (Hornet) luta", "Caiu [1]. Mas Hornet luta"),
+        ("Diz: “Mas Hornet (Hornet) luta”", "Diz: “Mas Hornet luta”"),
+        ("Ele “caiu!” Mas Hornet (Hornet) luta", "Ele “caiu!” Mas Hornet luta"),
         *[
             (text, text)
             for text in (
                 "o Rei Pálido (Pale King) é",
                 "um Mosskin (povo do musgo) é",
                 "o Troupe Master Grimm (Grimm) é",
+                "O Troupe Master Grimm (Grimm) é",
+                "Troupe Master Grimm (Grimm) é",
+                "Caiu. [1] Troupe Master Grimm (Grimm) é",
                 "Hornet\n(Hornet) é",
                 "Senhor (or) é",
                 "a Hornet () é",
