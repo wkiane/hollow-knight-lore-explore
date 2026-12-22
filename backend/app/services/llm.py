@@ -1,7 +1,7 @@
 """Cliente do provedor de IA (formato OpenAI chat/completions, em streaming)."""
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -54,6 +54,7 @@ class _Choice(BaseModel):
 
 class _Chunk(BaseModel):
     choices: list[_Choice] = []
+    usage: Any = None
     error: Any = None
 
 
@@ -62,6 +63,8 @@ class Llm:
     http: httpx.AsyncClient
     api_key: SecretStr
     model: str
+    # Recebe o consumo de cada chamada, no formato do provedor. Só os evals usam.
+    on_usage: Callable[[dict[str, Any]], None] | None = None
 
     async def stream(
         self, session: str, messages: list[dict[str, Any]], **options: Any
@@ -107,6 +110,8 @@ class Llm:
             if chunk.error:
                 code = chunk.error.get("code") if isinstance(chunk.error, dict) else None
                 raise self._error(code, str(chunk.error))
+            if self.on_usage and isinstance(chunk.usage, dict):
+                self.on_usage(chunk.usage)
             for choice in chunk.choices:
                 finish_reason = choice.finish_reason or finish_reason
                 if choice.delta.content:
