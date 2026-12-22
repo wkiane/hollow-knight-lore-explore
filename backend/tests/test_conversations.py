@@ -1,12 +1,17 @@
 import asyncio
 from collections.abc import AsyncIterator
+from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
 from sqlalchemy import delete, event, func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
+from app.config import Settings
+from app.database import get_session
+from app.main import create_app
 from app.models import Conversation, Turn
 from app.services.conversations import (
     TurnConflictError,
@@ -199,6 +204,93 @@ async def test_apagar_leva_os_turnos_e_so_os_dela(db: AsyncSession) -> None:
     assert await db.scalar(count) == 0
     await saved(db, other)
     assert await delete_conversation(db, conversation_id) is False
+
+
+# Rotas
+
+
+@pytest.fixture
+async def client(db: AsyncSession, test_database_url: str) -> AsyncIterator[httpx.AsyncClient]:
+    app = create_app(
+        Settings(_env_file=None, database_url=test_database_url, redis_addr="127.0.0.1:1")
+    )
+    app.dependency_overrides[get_session] = lambda: db
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        yield client
+
+
+async def test_get_conversations_no_formato_do_contrato(
+    client: httpx.AsyncClient, db: AsyncSession
+) -> None:
+    conversation_id = uuid4()
+    await save(db, conversation_id)
+
+    response = await client.get("/api/conversations")
+
+    assert response.status_code == 200
+    assert list(response.json()) == ["conversations"]
+    first = response.json()["conversations"][0]
+    assert datetime.fromisoformat(first.pop("updated_at")).tzinfo
+    assert first == {"id": str(conversation_id), "title": "Quem é o Rei Pálido?"}
+
+
+async def test_get_conversation_no_formato_do_contrato(
+    client: httpx.AsyncClient, db: AsyncSession
+) -> None:
+    conversation_id = uuid4()
+    first = await save(db, conversation_id, sources=[SOURCE])
+    second = await save(db, conversation_id, question="E a filha?", answer="Hornet.")
+
+    response = await client.get(f"/api/conversations/{conversation_id}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert datetime.fromisoformat(body.pop("updated_at")).tzinfo
+    assert body == {
+        "id": str(conversation_id),
+        "title": "Quem é o Rei Pálido?",
+        "license": {
+            "name": "CC BY-SA 3.0",
+            "url": "https://creativecommons.org/licenses/by-sa/3.0/",
+        },
+        "turns": [
+            {
+                "id": str(first),
+                "question": "Quem é o Rei Pálido?",
+                "answer": "Um Wyrm [1].",
+                "sources": [SOURCE],
+            },
+            {"id": str(second), "question": "E a filha?", "answer": "Hornet.", "sources": []},
+        ],
+    }
+
+
+async def test_delete_conversation(client: httpx.AsyncClient, db: AsyncSession) -> None:
+    conversation_id = uuid4()
+    await save(db, conversation_id)
+
+    response = await client.delete(f"/api/conversations/{conversation_id}")
+
+    assert (response.status_code, response.content) == (204, b"")
+    assert await get_conversation(db, conversation_id) is None
+
+
+@pytest.mark.parametrize("method", ["GET", "DELETE"])
+@pytest.mark.parametrize(
+    ("id_", "status", "code"),
+    [(str(uuid4()), 404, "NOT_FOUND"), ("abc", 422, "VALIDATION_ERROR")],
+    ids=["não existe", "não é uuid"],
+)
+async def test_conversation_id_ruim(
+    client: httpx.AsyncClient, method: str, id_: str, status: int, code: str
+) -> None:
+    response = await client.request(method, f"/api/conversations/{id_}")
+
+    assert response.status_code == status
+    error = response.json()["error"]
+    assert error["code"] == code
+    assert error["message"] not in ("", "Not Found")
 
 
 # Concorrência: conexões separadas e commit de verdade, então a limpeza é pelo id.
