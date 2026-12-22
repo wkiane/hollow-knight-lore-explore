@@ -134,22 +134,23 @@ async def test_tira_marcadores_so_das_respostas_antigas(lore: AsyncSession) -> N
 
 
 async def test_parar_de_ler_fecha_a_conexao_com_o_provedor(lore: AsyncSession) -> None:
-    closed = False
+    class Endless(httpx.AsyncByteStream):
+        closed = False
 
-    async def endless() -> AsyncIterator[bytes]:
-        nonlocal closed
-        try:
+        async def __aiter__(self) -> AsyncIterator[bytes]:
             while True:
                 yield chunk(content="a").encode()
-        finally:
-            closed = True
 
-    provider = FakeProvider(httpx.Response(200, content=endless()))
+        async def aclose(self) -> None:
+            self.closed = True
+
+    stream = Endless()
+    provider = FakeProvider(httpx.Response(200, stream=stream))
 
     async with aclosing(answer(lore, provider.llm, CONVERSATION, QUESTION)) as events:
         assert await anext(events) == Delta("a")
 
-    assert closed
+    assert stream.closed
     assert len(provider.requests) == 1
 
 

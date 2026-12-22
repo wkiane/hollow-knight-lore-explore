@@ -1,6 +1,6 @@
 """Cliente do provedor de IA (formato OpenAI chat/completions, em streaming)."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -61,7 +61,7 @@ class Llm:
 
     async def stream(
         self, session: str, messages: list[dict[str, Any]], **options: Any
-    ) -> AsyncIterator[str | ToolCall]:
+    ) -> AsyncGenerator[str | ToolCall]:
         """Pedaços do texto, na ordem, e depois as tool calls já montadas."""
         try:
             async with self.http.stream(
@@ -110,6 +110,12 @@ class Llm:
     def _error(self, code: object, detail: str) -> LlmError:
         detail = detail.replace(self.api_key.get_secret_value(), "***")[:500]
         return (LlmLimitError if code in (402, 429) else LlmError)(f"{code}: {detail}")
+
+
+def create_llm(api_key: SecretStr | None, model: str | None) -> Llm | None:
+    if not api_key or not model:
+        return None
+    return Llm(httpx.AsyncClient(timeout=TIMEOUT), api_key, model)
 
 
 async def _sse_data(response: httpx.Response) -> AsyncIterator[bytes]:

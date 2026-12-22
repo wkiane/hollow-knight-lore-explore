@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from pydantic import field_validator
+from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DEFAULT_CORS_ORIGINS = ["http://localhost:5173"]
@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     redis_addr: str
     redis_prefix: str = ""
     cors_origins: Annotated[list[str], NoDecode] = DEFAULT_CORS_ORIGINS
+    # Sem as duas, a API sobe e só o /api/chat fica fora (503).
+    opencode_api_key: SecretStr | None = None
+    llm_model: str | None = None
 
     @field_validator("cors_origins", mode="before")
     @classmethod
