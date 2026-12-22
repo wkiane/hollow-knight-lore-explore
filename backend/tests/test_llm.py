@@ -1,8 +1,11 @@
+import asyncio
 import logging
+from collections.abc import AsyncIterator
 
 import httpx
 import pytest
 
+from app.services import llm
 from app.services.llm import LlmError, LlmLimitError, ToolCall
 from tests.llm import API_KEY, FakeProvider, call_part, chunk, says
 
@@ -52,6 +55,52 @@ async def test_junta_tool_calls_fragmentadas_e_em_paralelo() -> None:
 async def test_limite_de_uso(status: int) -> None:
     with pytest.raises(LlmLimitError):
         await complete(FakeProvider(httpx.Response(status, text="limite")))
+
+
+@pytest.mark.parametrize(
+    "code", ["429", '"429"', "402", '"402"', '"rate_limit_exceeded"', '"insufficient_quota"']
+)
+async def test_limite_avisado_dentro_do_stream(code: str) -> None:
+    with pytest.raises(LlmLimitError):
+        await complete(FakeProvider(f'data: {{"error": {{"code": {code}}}}}\n\n'))
+
+
+class Dripping(httpx.AsyncByteStream):
+    """Nunca termina, mas manda dados sempre: o timeout de leitura não dispara."""
+
+    closed = False
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        while True:
+            await asyncio.sleep(0.005)
+            yield chunk(reasoning_content="hum").encode()
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+@pytest.mark.parametrize("status", [200, 500])
+async def test_prazo_total_da_chamada(monkeypatch: pytest.MonkeyPatch, status: int) -> None:
+    monkeypatch.setattr(llm, "TOTAL_TIMEOUT_S", 0.05)
+    stream = Dripping()
+
+    async with asyncio.timeout(2):
+        with pytest.raises(LlmError, match="TimeoutError"):
+            await complete(FakeProvider(httpx.Response(status, stream=stream)))
+
+    assert stream.closed
+
+
+async def test_cancelar_continua_sendo_cancelamento() -> None:
+    stream = Dripping()
+    task = asyncio.create_task(complete(FakeProvider(httpx.Response(200, stream=stream))))
+    await asyncio.sleep(0.03)
+
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert stream.closed
 
 
 @pytest.mark.parametrize(

@@ -108,8 +108,8 @@ async def test_ultima_rodada_forca_resposta_em_texto(lore: AsyncSession) -> None
 
 @pytest.mark.parametrize(
     "last",
-    [searches("wyrm"), says(), says(" \n"), says("\n<｜DS", "ML｜ calls>")],
-    ids=["insiste em buscar", "vazia", "só espaços", "busca escrita como texto"],
+    [searches("wyrm"), says(), says(" \n")],
+    ids=["insiste em buscar", "vazia", "só espaços"],
 )
 async def test_sem_resposta_utilizavel_vira_erro(lore: AsyncSession, last: str) -> None:
     provider = FakeProvider(*[searches("wyrm")] * MAX_SEARCH_ROUNDS, last)
@@ -118,11 +118,59 @@ async def test_sem_resposta_utilizavel_vira_erro(lore: AsyncSession, last: str) 
         await ask(lore, provider)
 
 
+@pytest.mark.parametrize(
+    "pieces",
+    [["Oi\n<｜DSML｜ calls>"], ["Oi\n<", "｜DS", "ML｜ calls>"], ["Oi\n", "<", "｜DSML｜ calls>"]],
+    ids=["inteira", "partida", "sinal sozinho"],
+)
+async def test_busca_escrita_como_texto_nao_chega_ao_cliente(
+    lore: AsyncSession, pieces: list[str]
+) -> None:
+    provider = FakeProvider(says(*pieces))
+    received = ""
+
+    with pytest.raises(LlmError):
+        async for event in answer(lore, provider.llm, CONVERSATION, QUESTION):
+            assert isinstance(event, Delta)
+            received += event.text
+
+    assert "<" not in received
+    assert "DS" not in received
+
+
+async def test_sinal_de_menor_comum_chega_inteiro(lore: AsyncSession) -> None:
+    *deltas, _ = await ask(lore, FakeProvider(says("a <", " b <", "< c", " <")))
+
+    assert "".join(d.text for d in deltas if isinstance(d, Delta)) == "a < b << c <"
+
+
+async def test_rascunho_so_com_busca_invalida_vira_erro(lore: AsyncSession) -> None:
+    bad_call = chunk(content="Vou buscar") + chunk(tool_calls=[call_part(0, "{", "a")])
+
+    with pytest.raises(LlmError):
+        await ask(lore, FakeProvider(bad_call + chunk("tool_calls"), says("Resposta")))
+
+
+async def test_fontes_citadas_no_mesmo_colchete(lore: AsyncSession) -> None:
+    *_, sources = await ask(lore, FakeProvider(searches("pale king"), says("Fato [1, 2][7,8]")))
+
+    assert isinstance(sources, Sources)
+    assert list(sources.cited) == [1, 2]
+
+
+async def test_resposta_antiga_so_com_marcadores_nao_vai_vazia(lore: AsyncSession) -> None:
+    provider = FakeProvider(says("ok"))
+
+    await ask(lore, provider, [*QUESTION, {"role": "assistant", "content": "[1]"}, *QUESTION])
+
+    assert provider.bodies[0]["messages"][2]["content"].strip()
+
+
 async def test_tira_marcadores_so_das_respostas_antigas(lore: AsyncSession) -> None:
     provider = FakeProvider(says("ok"))
     history = [
         {"role": "user", "content": "E o item [1]?"},
-        {"role": "assistant", "content": "É o rei [1][3]. Fim [2]."},
+        {"role": "assistant", "content": "É o rei [1][3]. Fim [2, 4]."},
         {"role": "user", "content": "E a filha dele?"},
     ]
 
