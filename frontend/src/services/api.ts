@@ -1,4 +1,4 @@
-const BASE_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:3000/api';
+const BASE_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:3100/api';
 
 export class ApiError extends Error {
   status: number;
