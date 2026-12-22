@@ -12,15 +12,18 @@ dev: services install
 	    echo "Porta $$p já está em uso. Pare o processo antigo (ex: ss -ltnp | grep :$$p) e rode de novo."; exit 1; \
 	  fi; \
 	done
+	@cd backend && $(MAKE) --no-print-directory migrate-up
 	@echo "API: http://localhost:3100/api/health | Front: http://localhost:5180 | Ctrl+C para parar"
 	@trap 'trap - INT TERM EXIT; kill 0 2>/dev/null' INT TERM EXIT; \
 	( cd backend && $(MAKE) --no-print-directory run ) & \
 	( cd frontend && npm run dev ) & \
 	wait -n
 
-## make services: garante que os containers de Postgres e Redis estão rodando
+## make services: liga os containers de Postgres e Redis e espera o Postgres responder
 services:
 	@docker start $(PG_CONTAINER) $(REDIS_CONTAINER) >/dev/null
+	@for i in $$(seq 30); do docker exec $(PG_CONTAINER) pg_isready -q -h localhost && exit 0; sleep 1; done; \
+	echo "Postgres não respondeu em 30s. Veja: docker logs $(PG_CONTAINER)"; exit 1
 
 ## make install: instala dependências do frontend se faltarem
 install:
