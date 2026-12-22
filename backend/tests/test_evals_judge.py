@@ -55,10 +55,12 @@ async def test_juiz_recebe_os_trechos_e_nao_sabe_o_modelo() -> None:
     assert "modelo-secreto" not in json.dumps(body)
 
 
-async def test_aceita_json_com_texto_em_volta() -> None:
-    fenced = says("Avaliação {rápida}:\n```json\n" + json.dumps(REPLY) + "\n```")
+@pytest.mark.parametrize("indent", [None, 2])
+async def test_aceita_json_com_texto_em_volta(indent: int | None) -> None:
+    text = json.dumps(REPLY, indent=indent)
+    provider = FakeProvider(says(f"Avaliação {{rápida}}:\n```json\n{text}\n```"))
 
-    verdict, _ = await judge(FakeProvider(fenced).llm, QUESTION, RESULT)
+    verdict, _ = await judge(provider.llm, QUESTION, RESULT)
 
     assert verdict is not None
 

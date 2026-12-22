@@ -2,9 +2,10 @@
 
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Text = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+Score = Annotated[int, Field(ge=1, le=5)]
 
 
 class PastTurn(BaseModel):
@@ -49,9 +50,9 @@ class Finding(BaseModel):
 
 
 class Verdict(BaseModel):
-    fidelity: int
+    fidelity: Score
     unsupported: list[Finding]
-    language: int
+    language: Score
     language_errors: list[Finding]
     solved: Literal["sim", "em parte", "não"]
     # Apontamentos cujo trecho não existe na resposta.
