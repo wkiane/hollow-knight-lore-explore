@@ -1,7 +1,7 @@
 """Cliente do provedor de IA (formato OpenAI chat/completions, em streaming)."""
 
 import asyncio
-from collections.abc import AsyncGenerator, AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -22,6 +22,9 @@ class LlmError(Exception):
 
 class LlmLimitError(LlmError):
     """Limite de uso ou saldo do provedor esgotado."""
+
+    # Header Retry-After, como veio.
+    retry_after: str | None = None
 
 
 @dataclass
@@ -54,6 +57,7 @@ class _Choice(BaseModel):
 
 class _Chunk(BaseModel):
     choices: list[_Choice] = []
+    usage: Any = None
     error: Any = None
 
 
@@ -62,6 +66,8 @@ class Llm:
     http: httpx.AsyncClient
     api_key: SecretStr
     model: str
+    # Recebe o consumo de cada chamada, no formato do provedor. Só os evals usam.
+    on_usage: Callable[[dict[str, Any]], None] | None = None
 
     async def stream(
         self, session: str, messages: list[dict[str, Any]], **options: Any
@@ -86,7 +92,10 @@ class Llm:
                 if response.status_code != 200:
                     async with asyncio.timeout_at(deadline):
                         await response.aread()
-                    raise self._error(response.status_code, response.text)
+                    error = self._error(response.status_code, response.text)
+                    if isinstance(error, LlmLimitError):
+                        error.retry_after = response.headers.get("Retry-After")
+                    raise error
                 async for part in self._read(response, deadline):
                     yield part
             finally:
@@ -99,7 +108,7 @@ class Llm:
         self, response: httpx.Response, deadline: float
     ) -> AsyncIterator[str | ToolCall]:
         calls: dict[int, ToolCall] = {}
-        finish_reason = None
+        finish_reason = usage = None
         async for data in _sse_data(response, deadline):
             if data == b"[DONE]":
                 break
@@ -107,6 +116,7 @@ class Llm:
             if chunk.error:
                 code = chunk.error.get("code") if isinstance(chunk.error, dict) else None
                 raise self._error(code, str(chunk.error))
+            usage = chunk.usage or usage
             for choice in chunk.choices:
                 finish_reason = choice.finish_reason or finish_reason
                 if choice.delta.content:
@@ -116,6 +126,8 @@ class Llm:
                     call.id = part.id or call.id
                     call.name = part.function.name or call.name
                     call.arguments += part.function.arguments or ""
+        if self.on_usage and isinstance(usage, dict):
+            self.on_usage(usage)
         if finish_reason not in ("stop", "tool_calls"):
             raise LlmError(f"resposta incompleta: finish_reason={finish_reason}")
         for call in calls.values():

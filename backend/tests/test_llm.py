@@ -1,6 +1,9 @@
 import asyncio
+import json
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import replace
+from typing import Any
 
 import httpx
 import pytest
@@ -36,6 +39,23 @@ async def test_devolve_o_texto_sem_o_raciocinio() -> None:
     assert await complete(provider) == ["É o ", "Rei\u2028Pálido"]
 
 
+async def test_avisa_so_o_ultimo_consumo_da_chamada() -> None:
+    # Alguns provedores mandam o acumulado em vários pedaços.
+    partial = {"prompt_tokens": 312}
+    usage = {"prompt_tokens": 312, "opencode": {"allowance": 0.5}}
+    provider = FakeProvider(
+        f"data: {json.dumps({'usage': partial})}\n\n"
+        + chunk(content="oi")
+        + chunk("stop")
+        + f"data: {json.dumps({'usage': usage})}\n\n"
+    )
+    seen: list[dict[str, Any]] = []
+    llm = replace(provider.llm, on_usage=seen.append)
+
+    assert [part async for part in llm.stream("conversa-1", [])] == ["oi"]
+    assert seen == [usage]
+
+
 async def test_junta_tool_calls_fragmentadas_e_em_paralelo() -> None:
     provider = FakeProvider(
         chunk(tool_calls=[call_part(0, "", "a")])
@@ -55,6 +75,15 @@ async def test_junta_tool_calls_fragmentadas_e_em_paralelo() -> None:
 async def test_limite_de_uso(status: int) -> None:
     with pytest.raises(LlmLimitError):
         await complete(FakeProvider(httpx.Response(status, text="limite")))
+
+
+async def test_limite_informa_quanto_esperar() -> None:
+    limited = httpx.Response(429, headers={"Retry-After": "7"}, text="limite")
+
+    with pytest.raises(LlmLimitError) as exc:
+        await complete(FakeProvider(limited))
+
+    assert exc.value.retry_after == "7"
 
 
 @pytest.mark.parametrize(
