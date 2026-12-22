@@ -50,6 +50,20 @@ async def test_busca_responde_e_devolve_so_as_fontes_citadas(lore: AsyncSession)
     assert "[2] Hornet | Background\nShe is the daughter of the Pale King." in result
 
 
+async def test_prompt_leva_o_glossario_em_portugues(lore: AsyncSession) -> None:
+    provider = FakeProvider(says("ok"))
+
+    await ask(lore, provider)
+
+    prompt = provider.bodies[0]["messages"][0]["content"]
+    _, glossary = prompt.split("Portuguese glossary")
+    for entry in ("Pale King = Rei Pálido", "Deepnest = Ninho Profundo", "Nail = Ferrão;"):
+        assert entry in glossary
+    kept = next(line for line in glossary.splitlines() if line.startswith("Always in English"))
+    assert "Dirtmouth" in kept
+    assert "Hollow Knight" in kept
+
+
 async def test_trecho_repetido_mantem_o_numero(lore: AsyncSession) -> None:
     provider = FakeProvider(
         searches("wyrm", "myla"), searches("pale king"), says("[3] e [1] e [3]")
@@ -153,6 +167,115 @@ async def test_sinal_de_menor_comum_chega_inteiro(lore: AsyncSession) -> None:
     assert "".join(d.text for d in deltas if isinstance(d, Delta)) == "a < b << c <"
     assert isinstance(sources, Sources)
     assert sources.answer == "a < b << c <"
+
+
+@pytest.mark.parametrize("size", [1, 2, 3, 7, 1000])
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("Os pais da Hornet (Hornet) são dois.", "Os pais da Hornet são dois."),
+        ("A Hornet (Hornet), filha", "A Hornet, filha"),
+        ("É a Hornet (Hornet).", "É a Hornet."),
+        ("É a Hornet (Hornet)", "É a Hornet"),
+        ("o Hollow Knight  (hollow knight) caiu", "o Hollow Knight caiu"),
+        ("a “Hornet” [1] (“Hornet”) luta", "a “Hornet” [1] luta"),
+        ("a Hornet (Hornet [1][2]) luta", "a Hornet [1][2] luta"),
+        ("Mas Hornet (Hornet) o enfrenta.", "Mas Hornet o enfrenta."),
+        ("Ele caiu. Quando Hornet (Hornet) chega", "Ele caiu. Quando Hornet chega"),
+        ("Fim\n\nPorém Quirrel (Quirrel) sai", "Fim\n\nPorém Quirrel sai"),
+        ("Caiu. [1] Mas Hornet (Hornet) luta", "Caiu. [1] Mas Hornet luta"),
+        ("Caiu [1]. Mas Hornet (Hornet) luta", "Caiu [1]. Mas Hornet luta"),
+        ("Diz: “Mas Hornet (Hornet) luta”", "Diz: “Mas Hornet luta”"),
+        ("Ele “caiu!” Mas Hornet (Hornet) luta", "Ele “caiu!” Mas Hornet luta"),
+        *[
+            (text, text)
+            for text in (
+                "o Rei Pálido (Pale King) é",
+                "um Mosskin (povo do musgo) é",
+                "o Troupe Master Grimm (Grimm) é",
+                "O Troupe Master Grimm (Grimm) é",
+                "Troupe Master Grimm (Grimm) é",
+                "Caiu. [1] Troupe Master Grimm (Grimm) é",
+                "Hornet\n(Hornet) é",
+                "Senhor (or) é",
+                "a Hornet () é",
+                "a Hornet (Hornet é forte.\n\nFim",
+                "a Hornet (Hornet",
+                "a Hornet (",
+                "a Hornet (Hornet <",
+                "a < b  (c < d) \n fim ",
+                f"a Hornet ({'x' * 100}) é",
+            )
+        ],
+    ],
+)
+async def test_tira_parentese_que_repete_o_nome(
+    lore: AsyncSession, written: str, expected: str, size: int
+) -> None:
+    pieces = [written[i : i + size] for i in range(0, len(written), size)]
+
+    *deltas, sources = await ask(lore, FakeProvider(says(*pieces)))
+
+    assert "".join(d.text for d in deltas if isinstance(d, Delta)) == expected
+    assert sources == Sources({}, expected)
+
+
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("Hornet (Hornet) Quirrel (Quirrel).", "Hornet Quirrel."),
+        ("a Hornet (Hornet) Quirrel (Quirrel).", "a Hornet Quirrel (Quirrel)."),
+        ("a Hornet (Hornet) (Hornet) luta", "a Hornet luta"),
+        ("a Hornet (Hornet [1]) (Hornet) luta", "a Hornet [1] luta"),
+    ],
+)
+async def test_parenteses_proximos_nao_dependem_do_corte(
+    lore: AsyncSession, written: str, expected: str
+) -> None:
+    for cut in range(len(written)):
+        pieces = [piece for piece in (written[:cut], written[cut:]) if piece]
+
+        *deltas, sources = await ask(lore, FakeProvider(says(*pieces)))
+
+        assert "".join(d.text for d in deltas if isinstance(d, Delta)) == expected, pieces
+        assert sources == Sources({}, expected), pieces
+
+
+async def test_texto_retido_sai_quando_a_rodada_termina(lore: AsyncSession) -> None:
+    draft = chunk(content="Rascunho (Hor") + searches("wyrm")
+    provider = FakeProvider(*[draft] * MAX_SEARCH_ROUNDS, says("Fim (Hor"))
+
+    events = await ask(lore, provider)
+
+    round_events = [Delta("Rascunho"), Delta(" (Hor"), Searching("wyrm")]
+    end = [Delta("Fim"), Delta(" (Hor"), Sources({}, "Fim (Hor")]
+    assert events == round_events * MAX_SEARCH_ROUNDS + end
+
+
+async def test_parentese_que_nao_fecha_nao_trava_a_transmissao(lore: AsyncSession) -> None:
+    written = "a Hornet (" + "x" * 500
+
+    *deltas, _ = await ask(lore, FakeProvider(says(*written)))
+
+    # Só o começo do parêntese fica retido; o resto sai pedaço a pedaço.
+    assert len(deltas) > 400
+    assert max(len(d.text) for d in deltas if isinstance(d, Delta)) < 50
+
+
+@pytest.mark.parametrize("size", [1, 2, 1000])
+async def test_marcacao_dentro_de_parentese_nao_chega_ao_cliente(
+    lore: AsyncSession, size: int
+) -> None:
+    written = "Oi (Hornet <｜DSML｜ calls>"
+    provider = FakeProvider(says(*[written[i : i + size] for i in range(0, len(written), size)]))
+    received = ""
+
+    with pytest.raises(LlmError):
+        async for event in answer(lore, provider.llm, CONVERSATION, [], QUESTION):
+            assert isinstance(event, Delta)
+            received += event.text
+
+    assert "<" not in received
 
 
 async def test_rascunho_so_com_busca_invalida_vira_erro(lore: AsyncSession) -> None:

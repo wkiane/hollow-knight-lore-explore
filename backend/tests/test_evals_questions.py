@@ -140,6 +140,7 @@ def test_ate_tres_paragrafos() -> None:
         ("o Vazio (Void)", True),
         ("Senhor (or)", True),
         ("(Hornet) luta", True),
+        ("o Troupe Master Grimm (Grimm)", True),
     ],
 )
 def test_nome_repetido_entre_parenteses(answer: str, ok: bool) -> None:

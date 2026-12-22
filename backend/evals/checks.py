@@ -4,7 +4,7 @@ import re
 import unicodedata
 from collections.abc import Sequence
 
-from app.services.chat import CITATION
+from app.services.chat import repeats_name
 from evals.models import Check, Question, Source
 
 MAX_PARAGRAPHS = 3
@@ -14,7 +14,6 @@ MARKDOWN = re.compile(
     r"|(?<!\w)\*\w[^*\n]*\*",
     re.MULTILINE,
 )
-QUOTES = "\"'“”‘’«»"
 
 
 def check(question: Question, answer: str, sources: Sequence[Source]) -> list[Check]:
@@ -73,12 +72,9 @@ def _found(terms: str, answer: str) -> bool:
 
 
 def _repeated_names(answer: str) -> list[str]:
-    """Nome não traduzido e repetido: "Hornet (Hornet)", mesmo com aspas ou citação no meio."""
-    text = re.sub(CITATION, "", answer)
-    repeated = []
-    for match in re.finditer(r"\(([^()\n]+)\)", text):
-        name = re.escape(match[1].strip(QUOTES + " "))
-        before = text[: match.start()].rstrip(QUOTES + " ")
-        if name and re.search(rf"(?<!\w){name}$", before, re.IGNORECASE):
-            repeated.append(match[0])
-    return repeated
+    """Rede de segurança: `answer()` já tira esses parênteses, então isto não mede o modelo."""
+    return [
+        match[0]
+        for match in re.finditer(r"\(([^()\n]+)\)", answer)
+        if repeats_name(answer[: match.start()], match[1])
+    ]
