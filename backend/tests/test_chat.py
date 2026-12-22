@@ -2,6 +2,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator, MutableMapping, Sequence
 from contextlib import aclosing
+from dataclasses import replace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -20,7 +21,7 @@ from app.services.chat import MAX_SEARCH_ROUNDS, Delta, Event, Searching, Source
 from app.services.conversations import delete_conversation, get_conversation, save_turn
 from app.services.llm import Llm, LlmError
 from tests.db import wait_blocked
-from tests.llm import API_KEY, FakeProvider, call_part, chunk, says, searches
+from tests.llm import API_KEY, FakeProvider, call_part, chunk, says, searches, uses
 
 CONVERSATION = UUID("7b0c5a52-9d0e-4a53-8a3c-0f3f6f1f2a11")
 TURN = UUID("0d3c1f0e-6a55-4c0b-9f43-5a1b7f1f2a22")
@@ -351,6 +352,99 @@ async def test_parar_de_ler_fecha_a_conexao_com_o_provedor(lore: AsyncSession) -
 
     assert stream.closed
     assert len(provider.requests) == 1
+
+
+async def usage_of(db: AsyncSession, *replies: str) -> Any:
+    *_, sources = await ask(db, FakeProvider(*replies))
+    assert isinstance(sources, Sources)
+    return sources.usage
+
+
+async def test_consumo_soma_buscas_rascunho_e_resposta(lore: AsyncSession) -> None:
+    usage = await usage_of(
+        lore,
+        uses(1000, 20) + searches("wyrm"),
+        uses(2000, 30) + chunk(content="Rascunho") + searches("myla"),
+        uses(3000, 0) + says("Fim"),
+    )
+
+    assert usage == {"input_tokens": 6000, "output_tokens": 50}
+
+
+@pytest.mark.parametrize("missing", [0, 1], ids=["na busca", "na resposta"])
+async def test_uma_chamada_sem_consumo_anula_a_soma(lore: AsyncSession, missing: int) -> None:
+    replies = [searches("wyrm"), says("Fim")]
+    replies[1 - missing] = uses(1000, 20) + replies[1 - missing]
+
+    assert await usage_of(lore, *replies) is None
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        "null",
+        "[]",
+        "{}",
+        "7",
+        '"muito"',
+        "[1, 2]",
+        '{"prompt_tokens": 5}',
+        *[
+            f'{{"prompt_tokens": 5, "completion_tokens": {value}}}'
+            for value in ("null", "-1", "1.5", '"12"', "true", "[]", "{}", "Infinity")
+        ],
+    ],
+)
+async def test_consumo_invalido_nao_derruba_a_resposta(lore: AsyncSession, usage: str) -> None:
+    provider = FakeProvider(
+        uses(1000, 20) + searches("wyrm"), f'data: {{"usage": {usage}}}\n\n' + says("Fim")
+    )
+
+    assert (await ask(lore, provider))[1:] == [Delta("Fim"), Sources({}, "Fim", None)]
+
+
+async def test_consumo_bruto_continua_chegando_a_quem_o_pediu(lore: AsyncSession) -> None:
+    provider = FakeProvider(uses(1000, 20) + searches("wyrm"), uses(None, "x") + says("Fim"))
+    seen: list[dict[str, Any]] = []
+    llm = replace(provider.llm, on_usage=seen.append)
+
+    *_, sources = [event async for event in answer(lore, llm, CONVERSATION, [], QUESTION)]
+
+    assert sources == Sources({}, "Fim", None)
+    assert seen == [
+        {"prompt_tokens": 1000, "completion_tokens": 20},
+        {"prompt_tokens": None, "completion_tokens": "x"},
+    ]
+
+
+def simultaneous_llm() -> Llm:
+    """Um Llm para duas perguntas, "1" e "2": cada rodada só sai com as duas à espera."""
+    barrier = asyncio.Barrier(2)
+
+    async def reply(request: httpx.Request) -> httpx.Response:
+        messages = json.loads(request.content)["messages"]
+        question = next(int(m["content"]) for m in messages if m["role"] == "user")
+        await barrier.wait()
+        # Busca inválida: não passa pelo banco, que aqui é uma sessão só.
+        bad_call = chunk(tool_calls=[call_part(0, "{", "a")]) + chunk("tool_calls")
+        last = says("ok") if messages[-1]["role"] == "tool" else bad_call
+        return httpx.Response(200, text=uses(question * 100, question) + last)
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(reply))
+    return Llm(http, SecretStr(API_KEY), "modelo-x")
+
+
+async def test_perguntas_simultaneas_nao_misturam_o_consumo(db: AsyncSession) -> None:
+    llm = simultaneous_llm()
+
+    async def one(question: str) -> Event:
+        return [event async for event in answer(db, llm, uuid4(), [], question)][-1]
+
+    async with asyncio.timeout(5):
+        first, second = await asyncio.gather(one("1"), one("2"))
+
+    assert first == Sources({}, "ok", {"input_tokens": 200, "output_tokens": 2})
+    assert second == Sources({}, "ok", {"input_tokens": 400, "output_tokens": 4})
 
 
 # Rota
