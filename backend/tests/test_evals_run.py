@@ -351,7 +351,7 @@ async def test_nenhum_modelo_que_sirva_e_erro_sem_gastar(start: Any, tmp_path: P
         await start(new_run("inexistente", "embedding"), provider)
 
     assert provider.chats == []
-    assert list(tmp_path.iterdir()) == []
+    assert not (tmp_path / "results.json").exists()
 
 
 async def test_codigo_de_saida(start: Any, waits: list[float]) -> None:

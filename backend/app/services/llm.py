@@ -23,6 +23,9 @@ class LlmError(Exception):
 class LlmLimitError(LlmError):
     """Limite de uso ou saldo do provedor esgotado."""
 
+    # Header Retry-After, como veio.
+    retry_after: str | None = None
+
 
 @dataclass
 class ToolCall:
@@ -89,7 +92,10 @@ class Llm:
                 if response.status_code != 200:
                     async with asyncio.timeout_at(deadline):
                         await response.aread()
-                    raise self._error(response.status_code, response.text)
+                    error = self._error(response.status_code, response.text)
+                    if isinstance(error, LlmLimitError):
+                        error.retry_after = response.headers.get("Retry-After")
+                    raise error
                 async for part in self._read(response, deadline):
                     yield part
             finally:
