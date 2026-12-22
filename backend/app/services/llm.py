@@ -102,7 +102,7 @@ class Llm:
         self, response: httpx.Response, deadline: float
     ) -> AsyncIterator[str | ToolCall]:
         calls: dict[int, ToolCall] = {}
-        finish_reason = None
+        finish_reason = usage = None
         async for data in _sse_data(response, deadline):
             if data == b"[DONE]":
                 break
@@ -110,8 +110,7 @@ class Llm:
             if chunk.error:
                 code = chunk.error.get("code") if isinstance(chunk.error, dict) else None
                 raise self._error(code, str(chunk.error))
-            if self.on_usage and isinstance(chunk.usage, dict):
-                self.on_usage(chunk.usage)
+            usage = chunk.usage or usage
             for choice in chunk.choices:
                 finish_reason = choice.finish_reason or finish_reason
                 if choice.delta.content:
@@ -121,6 +120,8 @@ class Llm:
                     call.id = part.id or call.id
                     call.name = part.function.name or call.name
                     call.arguments += part.function.arguments or ""
+        if self.on_usage and isinstance(usage, dict):
+            self.on_usage(usage)
         if finish_reason not in ("stop", "tool_calls"):
             raise LlmError(f"resposta incompleta: finish_reason={finish_reason}")
         for call in calls.values():
