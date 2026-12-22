@@ -1,7 +1,7 @@
 from typing import Any
 
 from evals.models import Check, Finding, PastTurn, Question, Result, Run, Source, Verdict
-from evals.report import render_html, render_table, summarize
+from evals.report import notes, render_html, render_table, summarize
 
 XSS = "<script>alert('x')</script>"
 
@@ -58,17 +58,33 @@ def test_resumo_por_modelo() -> None:
             result(seconds=2, verdict=None, judge_error="fora do formato"),
             result(answer="", error="500", checks=[Check(name="c", ok=False)], verdict=None),
             result("m2", usage=[usage()]),
+            repeat=5,
         )
     )
 
-    assert (m1.answered, m1.total) == (3, 4)
-    assert (m1.checks_ok, m1.checks) == (3, 5)
+    # Sobre tudo o que foi pedido: erro e pergunta que não rodou contam como falha.
+    assert (m1.answered, m1.passed, m1.planned) == (3, 2, 5)
     assert (m1.fidelity, m1.language, m1.graded) == (3.5, 4, 2)
     assert m1.solved == {"sim": 1, "em parte": 0, "não": 1}
     # O tempo de quem deu erro não conta.
     assert (m1.median_seconds, m1.worst_seconds, m1.median_first_text) == (2, 9, 0.5)
     assert (m1.input_tokens, m1.output_tokens, m1.allowance) == (800, 80, 2.0)
     assert m2.allowance is None
+
+
+def test_mostra_quantas_respostas_foram_julgadas() -> None:
+    graded = [result() for _ in range(2)]
+    missing = [result(verdict=None, judge_error="fora do formato") for _ in range(14)]
+    complete = [result("m2") for _ in range(16)]
+    partial = run(*graded, *missing, *complete, repeat=16)
+
+    assert "2/16" in render_table(partial)
+    assert "<td>2/16</td>" in render_html(partial)
+    [warning] = [note for note in notes(partial) if "médias" in note]
+    assert "m1" in warning
+    assert "2 de 16" in warning
+    without_judge = run(result(verdict=None), judge=None)
+    assert not any("médias" in note for note in notes(without_judge))
 
 
 def test_resumo_de_modelo_sem_nenhuma_resposta() -> None:
