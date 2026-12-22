@@ -51,7 +51,7 @@ Durante a rodada:
 - Sai uma linha por resposta. São 3 respostas em paralelo.
 - Um modelo fora da lista do provedor, ou sem suporte a tools, fica de fora.
 - Um modelo cujas primeiras 3 ou mais respostas falham todas é abandonado.
-- Em um 429 passageiro, o eval espera e tenta de novo. No limite do plano, a rodada para.
+- Em um 429 passageiro, o eval espera e tenta até 3 vezes. Se não passar, ou no limite do plano, a rodada para.
 - Ctrl+C interrompe. O relatório é gravado com o que já rodou.
 
 ## Como ler o relatório
@@ -94,11 +94,11 @@ Copie um bloco `[[questions]]` em `backend/evals/questions.toml`. O topo do arqu
 
 ```toml
 [[questions]]
-id = "chuva-cidade"
-question = "De onde vem a chuva da Cidade das Lágrimas?"
-expected = "Do Lago Azul, que fica acima da cidade: a água vaza pelo teto da caverna."
-pages = ["City of Tears", "Quirrel", "Resting Grounds"]
-contains = ["lago|blue lake"]
+id = "criacao-mosskin"
+question = "De onde surgiram os Mosskin?"
+expected = "Do sonho de Unn, um ser superior responsável pela vida em Greenpath. Eles surgiram junto com a vegetação de Greenpath e dos Jardins da Rainha."
+pages = ["Mosskin Tribe", "Unn"]
+contains = ["unn", "sonh|dream"]
 ```
 
 O `id` não pode repetir. Para conferir o arquivo sem gastar cota (em `backend/`):
