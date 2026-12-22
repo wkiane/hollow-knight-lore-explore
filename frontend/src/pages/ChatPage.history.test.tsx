@@ -83,6 +83,8 @@ const open = (path = '/') => {
   );
 };
 const item = (title: string) => screen.findByRole('button', { name: new RegExp(`^${title}`) });
+const chatStatus = () => screen.getAllByRole('status')[0];
+const announced = () => screen.getAllByRole('status').map((r) => r.textContent).filter(Boolean);
 const field = () => screen.getByRole('textbox', { name: 'Sua pergunta sobre a lore' });
 const address = () => window.location.search;
 
@@ -100,7 +102,7 @@ describe('conversas salvas', () => {
     expect(await screen.findByText(/Resposta de Alma/)).toBeInTheDocument();
     expect(address()).toBe(`?c=${A}`);
     expect(await item('Alma')).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('status')).toHaveTextContent('Conversa aberta.');
+    expect(chatStatus()).toHaveTextContent('Conversa aberta.');
     await userEvent.click(screen.getByRole('button', { name: 'Ver fonte 1' }));
     expect(screen.getByText(source.text).closest('details')).toHaveAttribute('open');
     expect(screen.getByRole('link', { name: license.name })).toBeInTheDocument();
@@ -257,7 +259,7 @@ describe('conversas salvas', () => {
     });
     open();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Não deu para carregar as conversas.');
+    await waitFor(() => expect(announced()).toContain('Não deu para carregar as conversas.'));
     await userEvent.type(field(), 'um{Enter}');
     expect(await screen.findByText('Nova resposta.')).toBeInTheDocument();
 
@@ -335,7 +337,7 @@ describe('conversas salvas', () => {
     await userEvent.click(inDialog('Apagar'));
 
     await waitFor(() => expect(screen.getByRole('button', { name: 'Conversas' })).toHaveFocus());
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Conversa apagada.'));
+    await waitFor(() => expect(announced()).toContain('Conversa apagada.'));
   });
 
   it('aceita o id em maiúsculas no endereço', async () => {
@@ -379,5 +381,72 @@ describe('conversas salvas', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
     const [first, second] = calls('POST').map(([, init]) => (JSON.parse(init!.body as string) as ChatRequest).turn_id);
     expect(second).toBe(first);
+  });
+
+  it('apagar outra durante a resposta anuncia a exclusão sem calar o chat, duas vezes seguidas', async () => {
+    const chat = deferred();
+    server({
+      'POST /chat': chat.handler,
+      [`DELETE /conversations/${B}`]: () => new Response(null, { status: 204 }),
+    });
+    open();
+    await item('Alma');
+    await userEvent.type(field(), 'um{Enter}');
+
+    await askDelete();
+    await userEvent.click(inDialog('Apagar'));
+    await waitFor(() => expect(announced()).toEqual(['Respondendo.', 'Conversa apagada.']));
+
+    // a segunda esvazia a região antes, senão o texto igual não seria lido
+    await userEvent.click(screen.getByRole('button', { name: 'Apagar a conversa "Besouros"' }));
+    expect(announced()).toEqual(['Respondendo.']);
+    await userEvent.click(inDialog('Apagar'));
+    await waitFor(() => expect(announced()).toEqual(['Respondendo.', 'Conversa apagada.']));
+
+    await chat.resolve(sseResponse(sse('error', { error: { code: 'LLM_ERROR', message: 'x' } })));
+    await waitFor(() => expect(chatStatus()).toHaveTextContent('A resposta falhou.'));
+  });
+
+  it('não repete a falha da lista quando a gaveta é reaberta', async () => {
+    server({ 'GET /conversations': () => json({}, 500) });
+    open();
+    await waitFor(() => expect(announced()).toEqual(['Não deu para carregar as conversas.']));
+
+    await userEvent.click(screen.getByRole('button', { name: 'Conversas' }));
+    expect(announced()).toEqual(['Não deu para carregar as conversas.']); // só a da página, já lida
+    const drawer = screen.getByRole('dialog', { name: 'Conversas salvas' });
+    // tentar de novo dentro da gaveta e falhar volta a anunciar ali
+    await userEvent.click(within(drawer).getByRole('button', { name: 'Tentar de novo' }));
+    await waitFor(() => expect(within(drawer).getAllByRole('status')[1]).toHaveTextContent('Não deu para carregar'));
+  });
+
+  it('atualiza a lista quando apagar falha, porque o servidor pode ter apagado', async () => {
+    let gone = false;
+    server({
+      'GET /conversations': () => json({ conversations: gone ? [] : [summary(A, 'Alma')] }),
+      [`DELETE /conversations/${A}`]: () => {
+        gone = true;
+        return json({}, 500);
+      },
+    });
+    open();
+    await item('Alma');
+    await askDelete();
+    await userEvent.click(inDialog('Apagar'));
+    expect(await screen.findByText(/Nenhuma conversa salva ainda/)).toBeInTheDocument();
+  });
+
+  it('guarda o anúncio do chat até a gaveta fechar', async () => {
+    const chat = deferred();
+    server({ 'POST /chat': chat.handler });
+    open();
+    await userEvent.type(field(), 'um{Enter}');
+    await userEvent.click(screen.getByRole('button', { name: 'Conversas' }));
+    const page = screen.getAllByRole('status').find((r) => !r.closest('dialog'))!;
+
+    await chat.resolve(sseResponse(sse('error', { error: { code: 'LLM_ERROR', message: 'x' } })));
+    expect(page).toHaveTextContent('Respondendo.');
+    await userEvent.click(screen.getByRole('button', { name: 'Fechar' }));
+    expect(page).toHaveTextContent('A resposta falhou.');
   });
 });

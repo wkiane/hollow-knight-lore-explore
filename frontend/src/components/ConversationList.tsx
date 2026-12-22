@@ -18,9 +18,7 @@ export default function ConversationList(props: ConversationListProps) {
     <>
       {failed && (
         <div className="mx-4 mb-3 border-l-2 border-infection pl-3">
-          <p role="alert" className="text-infection">
-            Não deu para carregar as conversas.
-          </p>
+          <p className="text-infection">Não deu para carregar as conversas.</p>
           <RetryButton onClick={onRetry} className="mt-2 text-sm" />
         </div>
       )}

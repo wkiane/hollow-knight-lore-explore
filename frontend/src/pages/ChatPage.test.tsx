@@ -47,6 +47,7 @@ function pendingAnswer() {
 }
 
 const sent = (fetch: ReturnType<typeof vi.fn>, call: number) => JSON.parse(fetch.mock.calls[call][1].body) as ChatRequest;
+const chatStatus = () => screen.getAllByRole('status')[0];
 const field = () => screen.getByRole('textbox', { name: 'Sua pergunta sobre a lore' });
 
 afterEach(() => {
@@ -88,7 +89,7 @@ describe('ChatPage', () => {
     await userEvent.click(screen.getByRole('button', { name: 'O que é a Infecção?' }));
     expect(await screen.findByText(/limite de uso da IA/, { selector: 'p:not([role])' })).toBeInTheDocument();
     // o leitor de tela ouve o motivo, uma vez só
-    expect(screen.getByRole('status')).toHaveTextContent(/^A resposta falhou\. O limite de uso da IA/);
+    expect(chatStatus()).toHaveTextContent(/^A resposta falhou\. O limite de uso da IA/);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Tentar de novo' }));
 

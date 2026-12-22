@@ -6,6 +6,7 @@ import ConversationPanel from '../components/ConversationPanel';
 import DeleteConfirm from '../components/DeleteConfirm';
 import { errorMessage } from '../components/errorMessage';
 import EmptyState from '../components/EmptyState';
+import ListFailureStatus from '../components/ListFailureStatus';
 import Modal from '../components/Modal';
 import TurnView from '../components/TurnView';
 import { useChat } from '../hooks/useChat';
@@ -33,7 +34,9 @@ export default function ChatPage() {
   const input = useRef<HTMLTextAreaElement>(null);
   const [panelOpen, setPanelOpen] = useState(false);
   const [removal, setRemoval] = useState<{ target: ConversationSummary; status: 'idle' | 'pending' | 'failed' } | null>(null);
-  const [removedNotice, setRemovedNotice] = useState(false);
+  // Onde anunciar a exclusão: com a gaveta aberta, o resto da página é inerte para o leitor de tela.
+  const [removedNotice, setRemovedNotice] = useState<'page' | 'drawer' | null>(null);
+  const [statusAtOpen, setStatusAtOpen] = useState('');
   const sidebar = useRef<HTMLElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -71,11 +74,10 @@ export default function ChatPage() {
     const wide = window.matchMedia?.('(min-width: 48rem)').matches;
     (panelOpen ? newIn(drawer.current) : wide ? newIn(sidebar.current) : opener.current)?.focus();
     // depois de o diálogo sair: atrás de um modal o leitor de tela não ouve
-    setTimeout(() => setRemovedNotice(true), 100);
+    setTimeout(() => setRemovedNotice(panelOpen ? 'drawer' : 'page'), 100);
   }, [removal, panelOpen]);
 
   const ask = (question: string) => {
-    setRemovedNotice(false);
     follow();
     const sent = chat.ask(question);
     if (sent) focusInput();
@@ -83,7 +85,6 @@ export default function ChatPage() {
   };
 
   const startNew = () => {
-    setRemovedNotice(false);
     setPanelOpen(false);
     chat.reset();
     focusInput();
@@ -98,6 +99,7 @@ export default function ChatPage() {
     try {
       await list.remove(target.id);
     } catch {
+      void list.refresh(); // o servidor pode ter apagado mesmo assim
       setRemoval({ target, status: 'failed' });
       return;
     }
@@ -117,21 +119,19 @@ export default function ChatPage() {
       failed={list.failed}
       currentId={chat.conversationId}
       onSelect={(id) => {
-        setRemovedNotice(false);
         setPanelOpen(false);
         chat.open(id);
       }}
       onDelete={(target) => {
-        setRemovedNotice(false);
+        setRemovedNotice(null); // esvazia para a próxima exclusão ser anunciada também
         setRemoval({ target, status: 'idle' });
       }}
       onRetry={() => void list.refresh()}
     />
   );
 
-  const status = removedNotice
-    ? 'Conversa apagada.'
-    : chat.view !== 'ready'
+  const status =
+    chat.view !== 'ready'
       ? VIEW_ANNOUNCEMENT[chat.view]
       : !last
         ? ''
@@ -151,7 +151,11 @@ export default function ChatPage() {
             <button
               ref={opener}
               type="button"
-              onClick={() => setPanelOpen(true)}
+              onClick={() => {
+                setRemovedNotice(null);
+                setStatusAtOpen(status);
+                setPanelOpen(true);
+              }}
               aria-haspopup="dialog"
               className="shrink-0 rounded-full border border-mist/50 px-3 py-1.5 text-sm hover:border-lumen hover:text-lumen md:hidden"
             >
@@ -230,10 +234,10 @@ export default function ChatPage() {
           <ConversationPanel onNew={startNew} onClose={() => setPanelOpen(false)}>
             {conversations}
           </ConversationPanel>
-          {/* com a gaveta aberta, o resto da página é inerte para o leitor de tela */}
           <p role="status" className="sr-only">
-            {removedNotice ? 'Conversa apagada.' : ''}
+            {removedNotice === 'drawer' ? 'Conversa apagada.' : ''}
           </p>
+          <ListFailureStatus failed={list.failed} />
         </div>
       </Modal>
 
@@ -254,9 +258,14 @@ export default function ChatPage() {
         )}
       </Modal>
 
+      {/* atrás da gaveta o anúncio se perderia: espera ela fechar, e só muda se o status for outro */}
       <p role="status" className="sr-only">
-        {panelOpen ? '' : status}
+        {panelOpen ? statusAtOpen : status}
       </p>
+      <p role="status" className="sr-only">
+        {removedNotice === 'page' ? 'Conversa apagada.' : ''}
+      </p>
+      <ListFailureStatus failed={list.failed} />
     </div>
   );
 }
