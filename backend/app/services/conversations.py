@@ -2,10 +2,11 @@
 
 import re
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,8 +21,20 @@ class TurnConflictError(Exception):
     """O id do turno já existe em outra conversa."""
 
 
-async def previous_turns(db: AsyncSession, conversation_id: UUID, turn_id: UUID) -> Sequence[Turn]:
-    """Os turnos mais recentes antes de `turn_id`, que pode ser novo ou já estar salvo."""
+class ConversationDeletedError(Exception):
+    """A conversa existia quando a pergunta chegou e foi apagada."""
+
+
+async def previous_turns(
+    db: AsyncSession, conversation_id: UUID, turn_id: UUID
+) -> tuple[datetime | None, Sequence[Turn]]:
+    """Os turnos mais recentes antes de `turn_id`, que pode ser novo ou já estar salvo.
+
+    Vêm com o `created_at` da conversa, ou None se ela ainda não existe.
+    """
+    created_at = await db.scalar(
+        select(Conversation.created_at).where(Conversation.id == conversation_id)
+    )
     query = select(Turn).where(Turn.conversation_id == conversation_id)
     repeated = await db.get(Turn, turn_id)
     if repeated:
@@ -31,7 +44,7 @@ async def previous_turns(db: AsyncSession, conversation_id: UUID, turn_id: UUID)
     turns = (await db.scalars(query.order_by(Turn.position.desc()).limit(MAX_PREVIOUS_TURNS))).all()
     # Devolve a conexão ao pool enquanto a IA escreve.
     await db.commit()
-    return turns[::-1]
+    return created_at, turns[::-1]
 
 
 async def save_turn(
@@ -41,8 +54,12 @@ async def save_turn(
     question: str,
     answer: str,
     sources: list[dict[str, Any]],
+    created_at: datetime | None,
 ) -> None:
-    """Salva o turno, criando a conversa se for o primeiro. Um turno repetido é substituído."""
+    """Salva o turno, ou substitui o repetido. `created_at` é o de `previous_turns`.
+
+    Só cria a conversa se ela não existia quando a pergunta chegou.
+    """
     # O Postgres não aceita NUL em texto.
     question, answer = (text.replace("\0", "\ufffd") for text in (question, answer))
     title = re.sub(r"[\r\n]+", " ", question)
@@ -51,12 +68,24 @@ async def save_turn(
 
     # now() é o início da transação: com espera por outra, o horário poderia andar para trás.
     now = func.clock_timestamp()
-    # O UPDATE também trava a conversa: pedidos simultâneos salvam um de cada vez.
-    await db.execute(
-        insert(Conversation)
-        .values(id=conversation_id, title=title, updated_at=now)
-        .on_conflict_do_update(index_elements=[Conversation.id], set_={"updated_at": now})
-    )
+    # O UPDATE também trava a conversa: pedidos simultâneos e o DELETE esperam a vez.
+    if created_at is None:
+        await db.execute(
+            insert(Conversation)
+            .values(id=conversation_id, title=title, updated_at=now)
+            .on_conflict_do_update(index_elements=[Conversation.id], set_={"updated_at": now})
+        )
+    else:
+        # O created_at distingue a conversa de outra recriada com o mesmo id.
+        found = await db.scalar(
+            update(Conversation)
+            .where(Conversation.id == conversation_id, Conversation.created_at == created_at)
+            .values(updated_at=now)
+            .returning(Conversation.id)
+        )
+        if found is None:
+            await db.rollback()
+            raise ConversationDeletedError
     turn = insert(Turn).values(
         id=turn_id,
         conversation_id=conversation_id,

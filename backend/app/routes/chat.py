@@ -1,6 +1,7 @@
 import logging
 from collections.abc import AsyncIterator, Sequence
 from contextlib import aclosing
+from datetime import datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -42,7 +43,7 @@ def get_llm(request: Request) -> Llm:
 
 async def get_previous_turns(
     body: ChatRequest, db: Annotated[AsyncSession, Depends(get_session)]
-) -> Sequence[Turn]:
+) -> tuple[datetime | None, Sequence[Turn]]:
     # Dependência, e não parte da rota: depois que o stream começa não dá para devolver 409.
     try:
         return await previous_turns(db, body.conversation_id, body.turn_id)
@@ -54,10 +55,11 @@ async def get_previous_turns(
 async def chat(
     body: ChatRequest,
     llm: Annotated[Llm, Depends(get_llm)],
-    turns: Annotated[Sequence[Turn], Depends(get_previous_turns)],
+    previous: Annotated[tuple[datetime | None, Sequence[Turn]], Depends(get_previous_turns)],
     db: Annotated[AsyncSession, Depends(get_session)],
 ) -> AsyncIterator[ServerSentEvent]:
     """Responde uma pergunta sobre a lore, em streaming, e salva o turno."""
+    created_at, turns = previous
     try:
         async with aclosing(answer(db, llm, body.conversation_id, turns, body.question)) as events:
             async for event in events:
@@ -81,6 +83,7 @@ async def chat(
                             body.question,
                             text,
                             [source.model_dump() for source in sources],
+                            created_at,
                         )
         yield ServerSentEvent(event="done", data={})
     except LlmLimitError as exc:
