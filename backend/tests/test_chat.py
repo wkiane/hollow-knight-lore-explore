@@ -220,6 +220,38 @@ async def test_tira_parentese_que_repete_o_nome(
     assert sources == Sources({}, expected)
 
 
+@pytest.mark.parametrize(
+    ("written", "expected"),
+    [
+        ("Hornet (Hornet) Quirrel (Quirrel).", "Hornet Quirrel."),
+        ("a Hornet (Hornet) Quirrel (Quirrel).", "a Hornet Quirrel (Quirrel)."),
+        ("a Hornet (Hornet) (Hornet) luta", "a Hornet luta"),
+        ("a Hornet (Hornet [1]) (Hornet) luta", "a Hornet [1] luta"),
+    ],
+)
+async def test_parenteses_proximos_nao_dependem_do_corte(
+    lore: AsyncSession, written: str, expected: str
+) -> None:
+    for cut in range(len(written)):
+        pieces = [piece for piece in (written[:cut], written[cut:]) if piece]
+
+        *deltas, sources = await ask(lore, FakeProvider(says(*pieces)))
+
+        assert "".join(d.text for d in deltas if isinstance(d, Delta)) == expected, pieces
+        assert sources == Sources({}, expected), pieces
+
+
+async def test_texto_retido_sai_quando_a_rodada_termina(lore: AsyncSession) -> None:
+    draft = chunk(content="Rascunho (Hor") + searches("wyrm")
+    provider = FakeProvider(*[draft] * MAX_SEARCH_ROUNDS, says("Fim (Hor"))
+
+    events = await ask(lore, provider)
+
+    round_events = [Delta("Rascunho"), Delta(" (Hor"), Searching("wyrm")]
+    end = [Delta("Fim"), Delta(" (Hor"), Sources({}, "Fim (Hor")]
+    assert events == round_events * MAX_SEARCH_ROUNDS + end
+
+
 async def test_parentese_que_nao_fecha_nao_trava_a_transmissao(lore: AsyncSession) -> None:
     written = "a Hornet (" + "x" * 500
 
