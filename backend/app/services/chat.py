@@ -217,9 +217,13 @@ def repeats_name(before: str, inside: str) -> bool:
     match = re.search(rf"(?<!\w){re.escape(name)}\Z", before, re.IGNORECASE)
     if not name or not match:
         return False
-    # Maiúscula antes indica nome maior: "Troupe Master Grimm (Grimm)". Até 2 letras é artigo.
+    # Maiúscula antes indica nome maior: "Troupe Master Grimm (Grimm)". Não vale para artigo
+    # (até 2 letras) nem para a palavra que abre a frase: "Mas Hornet (Hornet)".
     previous = re.search(r"(\w{3,}) \Z", before[: match.start()])
-    return not (previous and previous[1][0].isupper())
+    if not previous or not previous[1][0].isupper():
+        return True
+    sentence = before[: previous.start()].rstrip(QUOTES + " ")
+    return not sentence or sentence[-1] in ".!?…:\n"
 
 
 def _drop_repeated_names(before: str, part: str) -> str:
