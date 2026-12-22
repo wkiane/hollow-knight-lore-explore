@@ -357,6 +357,10 @@ async def test_mesmo_turno_simultaneo_nao_duplica(
 async def hold(db: AsyncSession, conversation_id: UUID, turn_id: UUID) -> None:
     """Conversa com um turno, ainda sem commit."""
     db.add(Conversation(id=conversation_id, title="t"))
+    await hold_turn(db, conversation_id, turn_id)
+
+
+async def hold_turn(db: AsyncSession, conversation_id: UUID, turn_id: UUID) -> None:
     db.add(Turn(id=turn_id, conversation_id=conversation_id, question="p", answer="r", sources=[]))
     await db.flush()
 
@@ -379,21 +383,22 @@ async def created_at_of(engine: AsyncEngine, conversation_id: UUID) -> datetime 
     return created_at
 
 
-async def test_turnos_simultaneos_ficam_na_ordem_de_chegada(
+async def test_turno_que_espera_a_trava_fica_depois_de_quem_a_tinha(
     engine: AsyncEngine, conversation_id: UUID
 ) -> None:
-    first, second, third = uuid4(), uuid4(), uuid4()
+    first, late = uuid4(), uuid4()
     async with asyncio.TaskGroup() as tasks, AsyncSession(engine) as blocker:
-        await hold(blocker, conversation_id, first)
-        tasks.create_task(save_alone(engine, conversation_id, second))
+        blocker.add(Conversation(id=conversation_id, title="t"))
+        await blocker.flush()
+        tasks.create_task(save_alone(engine, conversation_id, late))
         await wait_blocked(engine, blocker)
-        tasks.create_task(save_alone(engine, conversation_id, third))
-        await wait_blocked(engine, blocker, 2)
+        # Só agora: a posição de `late` não pode ter sido tirada antes da trava.
+        await hold_turn(blocker, conversation_id, first)
         await blocker.commit()
 
     async with AsyncSession(engine) as db:
         _, turns = await saved(db, conversation_id)
-    assert [turn.id for turn in turns] == [first, second, third]
+    assert [turn.id for turn in turns] == [first, late]
 
 
 async def test_mesmo_turno_ao_mesmo_tempo_em_duas_conversas_so_salva_um(
