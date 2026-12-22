@@ -14,6 +14,18 @@ A tela `/` (http://localhost:5180) é o chat:
 - A lista de fontes traz o link da página na wiki, o trecho em inglês e a licença.
 - "Parar" interrompe a resposta. "Tentar de novo" aparece na última pergunta, se ela falhou ou foi interrompida. "Nova conversa" começa outra; as salvas continuam na lista.
 
+### Nomes em português
+
+Nas respostas em português, a IA segue um glossário fixo de nomes. Nome fora da lista fica em inglês. As traduções foram aprovadas pelo dono do projeto, mas **não são a lista oficial do jogo**: parte veio de guias em português, parte é escolha do projeto.
+
+O glossário está no `SYSTEM_PROMPT`, em [backend/app/services/chat.py](backend/app/services/chat.py). Para mudar um nome:
+
+1. Edite o glossário. Nome que fica em inglês vai na linha "Always in English".
+2. Rode os testes, em `backend/`: `make test`.
+3. Repita o eval, em `backend/` (gasta a cota da sua chave): `make eval MODELS="deepseek-v4.1-flash"`.
+
+O servidor também apaga o parêntese que só repete o nome, como em "Hornet (Hornet)", antes de enviar o texto. Uma citação dentro dele é mantida.
+
 ## Conversas salvas
 
 As conversas ficam no Postgres.
@@ -185,9 +197,15 @@ npm run typecheck
 npm run build
 ```
 
-## Comparar modelos (evals)
+## Evals
 
-Para escolher o `LLM_MODEL`, rode em `backend/` (gasta a cota da sua chave):
+O projeto usa só o `deepseek-v4.1-flash` no chat, escolhido pelos evals. Para avaliá-lo, rode em `backend/` (gasta a cota da sua chave):
+
+```bash
+make eval MODELS="deepseek-v4.1-flash"
+```
+
+Para comparar com outro modelo:
 
 ```bash
 make eval MODELS="deepseek-v4.1-flash mimo-v2.6-flash"

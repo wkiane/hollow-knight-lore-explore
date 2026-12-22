@@ -2,7 +2,7 @@
 
 ## O que faz
 
-Faz as mesmas perguntas a vários modelos e compara as respostas. Serve para escolher o `LLM_MODEL`.
+Faz perguntas fixas ao chat e avalia as respostas. Com vários modelos, compara um com o outro. O projeto usa só o `deepseek-v4.1-flash` no chat, escolhido pelos evals.
 
 Cada resposta passa por checagens automáticas (sem IA) e por um juiz (outro modelo, que dá nota).
 
@@ -24,6 +24,12 @@ Veja os modelos que servem para o chat, com o preço de tabela. Não gasta token
 
 ```bash
 make eval-models
+```
+
+Avalie o modelo do projeto, por exemplo depois de mudar o prompt ou o glossário:
+
+```bash
+make eval MODELS="deepseek-v4.1-flash"
 ```
 
 Compare modelos (nomes separados por espaço, entre aspas):
@@ -87,6 +93,10 @@ A cota do juiz aparece separada, no topo do relatório e no fim do terminal.
 **Sem nota** quer dizer que a resposta existe, mas o juiz não conseguiu avaliá-la. O motivo aparece junto. Exemplos: o juiz falhou, respondeu fora do formato ou deu uma nota que não combina com os problemas que listou. Ele tem duas tentativas. Essa resposta não entra nas médias. Compare `julgadas` antes de comparar as notas.
 
 "Apontamento descartado" é um problema que o juiz citou com um trecho que não existe na resposta.
+
+### Checagem "sem nome repetido"
+
+É só uma rede de segurança: não mede o modelo. O chat já apaga parênteses como "Hornet (Hornet)" antes de entregar o texto, e os evals usam esse mesmo código. Passar nela não quer dizer que o modelo acertou.
 
 ## Como acrescentar uma pergunta
 
