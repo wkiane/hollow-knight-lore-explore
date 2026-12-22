@@ -12,6 +12,7 @@ A tela `/` (http://localhost:5180) é o chat:
 - A resposta chega aos poucos. Antes dela, a tela mostra o que a IA está buscando.
 - Os números no texto são citações. Clique em um para abrir o trecho usado.
 - A lista de fontes traz o link da página na wiki, o trecho em inglês e a licença.
+- Abaixo do texto de cada resposta concluída aparecem os tokens gastos: "4.522 tokens · 4.210 de entrada · 312 de saída". Detalhes em [docs/conversas.md](docs/conversas.md#tokens-por-resposta).
 - "Parar" interrompe a resposta. "Tentar de novo" aparece na última pergunta, se ela falhou ou foi interrompida. "Nova conversa" começa outra; as salvas continuam na lista.
 
 ### Nomes em português
