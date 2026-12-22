@@ -14,6 +14,10 @@ RUBRIC_FILE = Path(__file__).with_name("judge.txt")
 ATTEMPTS = 2
 
 
+class _MismatchError(Exception):
+    """Nota sem apontamento que a explique, ou o contrário."""
+
+
 async def judge(llm: Llm, question: Question, result: Result) -> tuple[Verdict | None, str | None]:
     """A avaliação, ou o motivo de ficar sem nota. Só LlmLimitError passa adiante."""
     # O nome do modelo avaliado fica de fora de propósito.
@@ -44,6 +48,8 @@ async def judge(llm: Llm, question: Question, result: Result) -> tuple[Verdict |
             error = str(exc)
         except ValidationError as exc:
             error = f"fora do formato: {exc.error_count()} erro(s)"
+        except _MismatchError as exc:
+            error = str(exc)
     return None, error
 
 
@@ -55,6 +61,14 @@ def _parse(text: str, answer: str) -> Verdict:
     verdict.unsupported = _real(verdict.unsupported, answer)
     verdict.language_errors = _real(verdict.language_errors, answer)
     verdict.discarded = total - len(verdict.unsupported) - len(verdict.language_errors)
+    for name, score, findings in (
+        ("fidelidade", verdict.fidelity, verdict.unsupported),
+        ("idioma", verdict.language, verdict.language_errors),
+    ):
+        if (score == 5) != (not findings):
+            raise _MismatchError(
+                f"{name} {score} não combina com {len(findings)} apontamento(s) válido(s)"
+            )
     return verdict
 
 
@@ -64,4 +78,5 @@ def _real(findings: list[Finding], answer: str) -> list[Finding]:
 
 
 def _flat(text: str) -> str:
-    return " ".join(text.split()).casefold()
+    """Sem diferença de caixa, espaços ou tipo de aspas."""
+    return re.sub('["“”„«»‘’]', "'", " ".join(text.split())).casefold()
