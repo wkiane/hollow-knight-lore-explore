@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
+from app.models import Usage
 from app.routes.chat import Source
 from app.routes.search import License
 from app.services import conversations as service
@@ -35,6 +36,7 @@ class SavedTurn(BaseModel):
     question: str
     answer: str
     sources: list[Source]
+    usage: Usage | None
 
 
 class ConversationDetail(ConversationSummary):

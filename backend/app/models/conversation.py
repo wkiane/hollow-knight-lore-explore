@@ -43,5 +43,7 @@ class Turn(Base):
     answer: Mapped[str]
     # Cópia, e não FK: import-wiki apaga e recria os trechos.
     sources: Mapped[list[dict[str, Any]]] = mapped_column(JSONB)
+    # NULL: o provedor não informou, ou o turno é de antes da coluna.
+    usage: Mapped[Usage | None] = mapped_column(JSONB(none_as_null=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

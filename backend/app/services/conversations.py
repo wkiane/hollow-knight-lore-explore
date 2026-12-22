@@ -10,7 +10,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Conversation, Turn
+from app.models import Conversation, Turn, Usage
 
 MAX_PREVIOUS_TURNS = 9
 MAX_LISTED = 100
@@ -55,6 +55,7 @@ async def save_turn(
     answer: str,
     sources: list[dict[str, Any]],
     created_at: datetime | None,
+    usage: Usage | None = None,
 ) -> None:
     """Salva o turno, ou substitui o repetido. `created_at` é o de `previous_turns`.
 
@@ -92,6 +93,7 @@ async def save_turn(
         question=question,
         answer=answer,
         sources=sources,
+        usage=usage,
     )
     saved = await db.scalar(
         turn.on_conflict_do_update(
@@ -100,6 +102,7 @@ async def save_turn(
                 "question": turn.excluded.question,
                 "answer": turn.excluded.answer,
                 "sources": turn.excluded.sources,
+                "usage": turn.excluded.usage,
                 "updated_at": now,
             },
             where=Turn.conversation_id == conversation_id,
