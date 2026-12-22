@@ -37,7 +37,7 @@ select = ["E", "F", "I", "UP", "B", "ASYNC", "S"]
 
 [tool.mypy]
 strict = true
-files = ["app", "tests"]
+files = ["app", "evals", "tests"]
 plugins = ["pydantic.mypy"]
 
 [dependency-groups]
