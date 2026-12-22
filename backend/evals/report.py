@@ -14,10 +14,11 @@ SOLVED = ("sim", "em parte", "não")
 @dataclass
 class Row:
     model: str
+    # Tudo o que foi pedido ao modelo, tenha rodado ou não.
+    planned: int
     answered: int
-    total: int
-    checks_ok: int
-    checks: int
+    # Respostas com todas as checagens certas.
+    passed: int
     graded: int
     fidelity: float | None
     language: float | None
@@ -31,22 +32,23 @@ class Row:
 
 
 def summarize(run: Run) -> list[Row]:
-    return [_row(model, [r for r in run.results if r.model == model]) for model in run.models]
+    planned = len(run.questions) * run.repeat
+    return [
+        _row(model, planned, [r for r in run.results if r.model == model]) for model in run.models
+    ]
 
 
-def _row(model: str, results: list[Result]) -> Row:
+def _row(model: str, planned: int, results: list[Result]) -> Row:
     answered = [r for r in results if r.error is None]
-    checks = [c for r in results for c in r.checks]
     verdicts = [r.verdict for r in results if r.verdict]
     seconds = [r.seconds for r in answered]
     first_text = [r.first_text_seconds for r in answered if r.first_text_seconds is not None]
     usage = [u for r in results for u in r.usage]
     return Row(
         model=model,
+        planned=planned,
         answered=len(answered),
-        total=len(results),
-        checks_ok=sum(c.ok for c in checks),
-        checks=len(checks),
+        passed=sum(all(c.ok for c in r.checks) for r in answered),
         graded=len(verdicts),
         fidelity=mean(v.fidelity for v in verdicts) if verdicts else None,
         language=mean(v.language for v in verdicts) if verdicts else None,
@@ -72,8 +74,9 @@ def _total(items: Iterable[dict[str, Any]], field: str) -> float | None:
 
 HEADERS = (
     "modelo",
-    "respostas",
-    "checagens",
+    "respondeu",
+    "passou nas checagens",
+    "julgadas",
     "fidelidade",
     "idioma",
     "resolveu (sim/parte/não)",
@@ -88,8 +91,9 @@ HEADERS = (
 def _cells(row: Row) -> tuple[str, ...]:
     return (
         row.model,
-        f"{row.answered}/{row.total}",
-        f"{row.checks_ok}/{row.checks}",
+        f"{row.answered}/{row.planned}",
+        f"{row.passed}/{row.planned}",
+        f"{row.graded}/{row.planned}",
         _number(row.fidelity),
         _number(row.language),
         "/".join(str(n) for n in row.solved.values()) if row.graded else "-",
@@ -124,6 +128,13 @@ def notes(run: Run) -> list[str]:
         found.append("Rodada sem juiz: só as checagens automáticas.")
     elif run.judge in run.models:
         found.append(f"O juiz ({run.judge}) também é um dos avaliados e pode favorecer a si mesmo.")
+    if run.judge:
+        found += [
+            f"As médias de {row.model} usam só {row.graded} de {row.planned} respostas: as outras "
+            "deram erro, ficaram sem nota ou não rodaram."
+            for row in summarize(run)
+            if row.graded < row.planned and row.model not in run.failed_models
+        ]
     if run.repeat == 1:
         found.append(
             "Cada pergunta foi feita uma vez só: diferença pequena entre modelos é ruído. "
@@ -179,7 +190,8 @@ def render_html(run: Run) -> str:
 <ul>{"".join(f"<li>{escape(note)}</li>" for note in notes(run))}</ul>
 <h2>Resumo</h2>
 <div class="scroll"><table><thead><tr>{header}</tr></thead><tbody>{rows}</tbody></table></div>
-<p class="soft">Fidelidade e idioma: média de 1 a 5, dada pelo juiz só às respostas que ele
+<p class="soft">Passou nas checagens: respostas com todas as checagens automáticas certas; erro conta
+como falha. Fidelidade e idioma: média de 1 a 5, dada pelo juiz só às respostas que ele
 conseguiu avaliar. Tempos: só das respostas sem erro. Cota: o que o provedor informou descontar do
 plano (campo allowance).</p>
 {"".join(_question(run, question) for question in run.questions)}
