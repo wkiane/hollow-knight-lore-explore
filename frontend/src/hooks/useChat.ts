@@ -5,7 +5,7 @@ import { getConversation } from '../services/conversationService';
 import { chatReducer, type ChatState } from './chatReducer';
 import { conversationInUrl, writeConversationUrl } from './conversationUrl';
 import { newId } from './newId';
-import { useSecondsLeft } from './useSecondsLeft';
+import { secondsLeft, useSecondsLeft } from './useSecondsLeft';
 import type { ConversationSummary } from '../types/conversation';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -22,7 +22,7 @@ export function useChat(refreshList: () => Promise<ConversationSummary[] | null>
   const loading = useRef<AbortController | null>(null);
   // A conversa aberta agora, para quem responde depois de um await.
   const shown = useRef(state.conversationId);
-  const secondsLeft = useSecondsLeft(state.limit?.until ?? 0);
+  const waiting = useSecondsLeft(state.limit);
 
   const abortAll = useCallback(() => {
     stream.current?.abort();
@@ -96,10 +96,13 @@ export function useChat(refreshList: () => Promise<ConversationSummary[] | null>
       writeConversationUrl(conversationId, 'replace');
       void refreshList();
     } catch (error) {
-      // Antes de olhar o abort: o limite vale mesmo que a conversa já tenha sido trocada.
+      // Trocar de conversa antes de o 429 chegar cancela o pedido e o limite não é registrado (a próxima
+      // pergunta o recebe). Se a resposta já tinha sido lida, registra mesmo com o pedido abortado.
       if (error instanceof ApiError && error.code === 'RATE_LIMITED') {
         const seconds = error.retryAfter;
-        dispatch({ type: 'LIMITED', limit: seconds === null ? null : { until: Date.now() + seconds * 1000, seconds } });
+        const limit =
+          seconds === null ? null : { until: Date.now() + seconds * 1000, deadline: performance.now() + seconds * 1000, seconds };
+        dispatch({ type: 'LIMITED', limit });
       }
       if (!current.signal.aborted) {
         const code = error instanceof ApiError ? error.code : 'UNKNOWN';
@@ -113,7 +116,7 @@ export function useChat(refreshList: () => Promise<ConversationSummary[] | null>
 
   const busy = () =>
     state.view !== 'ready' ||
-    (state.limit !== null && Date.now() < state.limit.until) ||
+    secondsLeft(state.limit) > 0 ||
     (stream.current !== null && !stream.current.signal.aborted);
 
   function stop() {
@@ -124,7 +127,7 @@ export function useChat(refreshList: () => Promise<ConversationSummary[] | null>
   return {
     ...state,
     /** Segundos que faltam para o limite liberar; 0 quando dá para perguntar. */
-    secondsLeft,
+    secondsLeft: waiting,
     responding: state.turns.some((t) => t.status === 'streaming'),
     /** false quando a pergunta não foi enviada (vazia, conversa não aberta, limite ou resposta em andamento). */
     ask(text: string): boolean {

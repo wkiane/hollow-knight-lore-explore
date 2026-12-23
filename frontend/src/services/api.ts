@@ -3,7 +3,7 @@ const BASE_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:3100/
 export class ApiError extends Error {
   status: number;
   code: string;
-  /** Segundos do header Retry-After; null se ausente ou inválido. */
+  /** Segundos do header Retry-After; null se ausente, inválido ou acima de 1 dia. */
   retryAfter: number | null;
 
   constructor(status: number, code: string, message: string, retryAfter: number | null = null) {
@@ -13,6 +13,9 @@ export class ApiError extends Error {
     this.retryAfter = retryAfter;
   }
 }
+
+/** O contrato limita a espera a 1 dia; mais que isso não é confiável. */
+const MAX_RETRY_AFTER = 86_400;
 
 type ErrorBody = { error?: { code?: string; message?: string } };
 
@@ -29,7 +32,7 @@ export async function send(path: string, init?: RequestInit): Promise<Response> 
       res.status,
       body?.error?.code ?? 'UNKNOWN',
       body?.error?.message ?? res.statusText,
-      /^\d+$/.test(wait) && Number(wait) > 0 ? Number(wait) : null,
+      /^\d+$/.test(wait) && Number(wait) > 0 && Number(wait) <= MAX_RETRY_AFTER ? Number(wait) : null,
     );
   }
   return res;

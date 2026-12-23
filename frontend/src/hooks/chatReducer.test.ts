@@ -87,7 +87,7 @@ describe('chatReducer', () => {
 });
 
 describe('limite de perguntas', () => {
-  const limit = { until: 1000, seconds: 42 };
+  const limit = { until: 1000, deadline: 1000, seconds: 42 };
 
   it('vale para todas as conversas: sobrevive a RESET e OPEN', () => {
     const limited: ChatAction = { type: 'LIMITED', limit };

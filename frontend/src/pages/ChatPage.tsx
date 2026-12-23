@@ -6,11 +6,13 @@ import ConversationPanel from '../components/ConversationPanel';
 import DeleteConfirm from '../components/DeleteConfirm';
 import { errorMessage, limitMessage } from '../components/errorMessage';
 import EmptyState from '../components/EmptyState';
+import LimitStatus from '../components/LimitStatus';
 import ListFailureStatus from '../components/ListFailureStatus';
 import Modal from '../components/Modal';
 import TurnView from '../components/TurnView';
 import { useChat } from '../hooks/useChat';
 import { useConversations } from '../hooks/useConversations';
+import { useOffScreen } from '../hooks/useOffScreen';
 import { useStickToBottom } from '../hooks/useStickToBottom';
 import type { Turn } from '../types/chat';
 import type { ConversationSummary } from '../types/conversation';
@@ -56,6 +58,9 @@ export default function ChatPage() {
     chat.conversationId,
     last ? `${chat.turns.length}|${last.answer.length}|${last.searching}|${last.status === 'error'}` : null,
   );
+
+  const { ref: limitedTurnRef, offScreen } = useOffScreen(scroller);
+  const turnShowsLimit = last?.errorCode === 'RATE_LIMITED';
 
   // Em toque, focar o campo abriria o teclado por cima da resposta.
   const focusInput = useCallback(() => {
@@ -202,6 +207,7 @@ export default function ChatPage() {
                     key={turn.id}
                     turn={turn}
                     secondsLeft={secondsLeft}
+                    errorRef={turn === last && turnShowsLimit ? limitedTurnRef : undefined}
                     onRetry={
                       // repetir um CONFLICT daria o mesmo erro
                       turn === last && turn.errorCode !== 'CONFLICT'
@@ -224,7 +230,7 @@ export default function ChatPage() {
           responding={chat.responding}
           blocked={chat.view !== 'ready'}
           limited={limited}
-          notice={limited && last?.errorCode !== 'RATE_LIMITED' ? limitMessage(chat.secondsLeft) : null}
+          notice={limited && (!turnShowsLimit || offScreen) ? limitMessage(chat.secondsLeft) : null}
           onSend={ask}
           onStopFocusLost={focusInput}
           onStop={() => {
@@ -276,6 +282,7 @@ export default function ChatPage() {
         {removedNotice === 'page' ? 'Conversa apagada.' : ''}
       </p>
       <ListFailureStatus failed={list.failed} />
+      <LimitStatus limited={limited} announcedByTurn={turnShowsLimit} />
     </div>
   );
 }

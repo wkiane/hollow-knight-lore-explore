@@ -1,6 +1,9 @@
 import type { ChatEvent, License, Turn, Usage } from '../types/chat';
 import type { SavedTurn } from '../types/conversation';
 
+/** Limite de perguntas em vigor: fim no relógio do sistema (ms), fim no de `performance.now()` e duração (s). */
+export type Limit = { until: number; deadline: number; seconds: number };
+
 export type ChatState = {
   conversationId: string;
   turns: Turn[];
@@ -8,8 +11,8 @@ export type ChatState = {
   view: 'ready' | 'loading' | 'error' | 'notFound';
   /** Houve pergunta nesta visita: só então o status do último turno é anunciado. */
   live: boolean;
-  /** Último limite de perguntas: fim da espera (ms) e duração total (s). Vale para todas as conversas. */
-  limit: { until: number; seconds: number } | null;
+  /** Último limite de perguntas. Vale para todas as conversas. */
+  limit: Limit | null;
 };
 
 export type ChatAction =
@@ -19,7 +22,7 @@ export type ChatAction =
   | { type: 'DONE'; id: string; usage: Usage | null }
   | { type: 'FAIL'; id: string; code: string }
   | { type: 'STOP' }
-  | { type: 'LIMITED'; limit: ChatState['limit'] }
+  | { type: 'LIMITED'; limit: Limit | null }
   | { type: 'RESET'; conversationId: string }
   | { type: 'OPEN'; conversationId: string }
   | { type: 'LOADED'; conversationId: string; license: License; turns: SavedTurn[] }

@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import type { Turn } from '../types/chat';
 import AnswerText from './AnswerText';
 import SourceList from './SourceList';
@@ -10,9 +11,10 @@ type TurnViewProps = {
   onRetry?: () => void;
   /** Quanto falta do limite de perguntas; null se o servidor não disse. */
   secondsLeft: number | null;
+  errorRef?: Ref<HTMLParagraphElement>;
 };
 
-export default function TurnView({ turn, onRetry, secondsLeft }: TurnViewProps) {
+export default function TurnView({ turn, onRetry, secondsLeft, errorRef }: TurnViewProps) {
   const streaming = turn.status === 'streaming';
 
   function showSource(number: number) {
@@ -62,7 +64,7 @@ export default function TurnView({ turn, onRetry, secondsLeft }: TurnViewProps) 
           </p>
         )}
 
-        {turn.status === 'error' && <TurnError code={turn.errorCode} onRetry={onRetry} secondsLeft={secondsLeft} />}
+        {turn.status === 'error' && <TurnError code={turn.errorCode} onRetry={onRetry} secondsLeft={secondsLeft} messageRef={errorRef} />}
       </div>
 
       {turn.license && turn.sources.length > 0 && (

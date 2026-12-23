@@ -7,7 +7,7 @@ type ComposerProps = {
   blocked: boolean;
   /** Limite de perguntas em vigor: não envia. */
   limited: boolean;
-  /** Aviso do limite quando nenhum turno na tela o mostra. */
+  /** Aviso do limite quando o turno que o mostraria não está visível. */
   notice: string | null;
   /** Devolve false se não enviou, para o texto continuar no campo. */
   onSend: (question: string) => boolean;
