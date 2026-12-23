@@ -1,223 +1,231 @@
 # Hollow Knight Lore Explore
 
-Chat com IA sobre a lore de Hollow Knight. API em Python + FastAPI e interface em React + TypeScript + Tailwind.
+[![CI](https://github.com/wkiane/hollow-knight-lore-explore/actions/workflows/ci.yml/badge.svg)](https://github.com/wkiane/hollow-knight-lore-explore/actions/workflows/ci.yml)
 
-Você pergunta, a IA busca trechos da wiki no Postgres, responde só com base neles e cita as fontes.
+Chat com IA sobre a lore de Hollow Knight: responde em português com trechos da wiki e cita as fontes.
 
-## O chat
+![Chat respondendo quem são os três Sonhadores e para que eles dormem: a pergunta é digitada, o chat trabalha por alguns segundos, a resposta chega aos poucos e, no fim, aparecem as citações numeradas, os tokens gastos, as fontes e a conversa salva na lista.](docs/imagens/chat.gif)
 
-A tela `/` (http://localhost:5180) é o chat:
+*Resposta real do modelo `deepseek-v4.1-flash`, sem aceleração. A digitação é automatizada. Fontes: trechos da [Hollow Knight Wiki](https://hollowknight.wiki/w/Dreamers), [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/).*
 
-- Comece por uma das perguntas sugeridas ou escreva a sua (até 1000 caracteres). Enter envia; Shift+Enter quebra a linha.
-- A resposta chega aos poucos. Antes dela, a tela mostra o que a IA está buscando.
-- Os números no texto são citações. Clique em um para abrir o trecho usado.
-- A lista de fontes traz o link da página na wiki, o trecho em inglês e a licença.
-- Abaixo do texto de cada resposta concluída aparecem os tokens gastos: "4.522 tokens · 4.210 de entrada · 312 de saída". Detalhes em [docs/conversas.md](docs/conversas.md#tokens-por-resposta).
-- "Parar" interrompe a resposta. "Tentar de novo" aparece na última pergunta, se ela falhou ou foi interrompida. "Nova conversa" começa outra; as salvas continuam na lista.
+## Como rodar
 
-### Nomes em português
+Instale antes: [Docker](https://docs.docker.com/get-started/get-docker/) com Compose 2.23.1+, [uv](https://docs.astral.sh/uv/getting-started/installation/) (ele baixa o Python 3.13), [Node.js](https://nodejs.org/en/download) 22.18+ (linha 22) ou 24+, `make` e Git. Deixe o Docker aberto.
 
-Para as respostas em português, o prompt manda a IA seguir um glossário fixo de nomes e deixar em inglês o nome fora da lista. É uma instrução, não uma garantia: o modelo pode descumprir. As traduções foram aprovadas pelo dono do projeto, mas **não são a lista oficial do jogo**: parte veio de guias em português, parte é escolha do projeto.
+Para o chat, você também precisa de uma chave do [OpenCode Go](https://opencode.ai/). O uso pode ser cobrado.
 
-O glossário está no `SYSTEM_PROMPT`, em [backend/app/services/chat.py](backend/app/services/chat.py). Para mudar um nome:
-
-1. Edite o glossário. Nome que fica em inglês vai na linha "Always in English".
-2. Rode os testes, em `backend/`: `make test`. [backend/tests/test_chat.py](backend/tests/test_chat.py) confere alguns nomes do glossário. Se o nome trocado estiver lá, atualize o teste junto, senão `make test` falha.
-3. Repita o eval, em `backend/` (gasta a cota da sua chave): `make eval MODELS="deepseek-v4.1-flash"`.
-
-O servidor também apaga o parêntese que só repete o nome, como em "Hornet (Hornet)", antes de enviar o texto. Uma citação dentro dele é mantida.
-
-## Conversas salvas
-
-As conversas ficam no Postgres.
-
-- A lista fica no painel lateral. No celular, o botão "Conversas" abre uma gaveta.
-- Clique em uma conversa para reabrir e continuar.
-- O ícone de lixeira apaga a conversa, depois de uma confirmação. Não tem volta.
-- Cada conversa salva tem o endereço `/?c=<id>`. Recarregar a página não a perde.
-
-Só respostas completas são salvas. Resposta com erro ou interrompida some ao recarregar. Detalhes em [docs/conversas.md](docs/conversas.md).
-
-A API tem os endpoints `POST /api/chat` (resposta em streaming, por SSE), `GET /api/conversations`, `GET /api/conversations/{id}`, `DELETE /api/conversations/{id}`, `GET /api/search` e `GET /api/health`.
-
-## Estrutura
-
-- `backend/`: API (`app/{routes,services,models}`, `alembic/`, `tests/`).
-- `frontend/`: Vite + React + TS + Tailwind.
-- `docs/api-contract.md`: contrato da API entre os dois lados.
-
-## Pré-requisitos
-
-- [uv](https://docs.astral.sh/uv/) (instala o Python 3.13 sozinho), Node.js com npm e Docker.
-- Postgres rodando no container `postgres` (porta 5432). Bancos: `hollow_knight_lore_explore` (dev) e `hollow_knight_lore_explore_test` (testes).
-- Redis rodando no container `redis` (porta 6379).
-- Uma chave do [OpenCode Go](https://opencode.ai/), o provedor da IA do chat.
-
-Os dois bancos precisam existir. Para criar (só na primeira vez):
+**1. Baixe o projeto.** Os próximos comandos rodam nesta pasta.
 
 ```bash
-docker start postgres redis
-docker exec postgres createdb -U postgres hollow_knight_lore_explore
-docker exec postgres createdb -U postgres hollow_knight_lore_explore_test
+git clone https://github.com/wkiane/hollow-knight-lore-explore.git
+cd hollow-knight-lore-explore
 ```
 
-Se o banco já existe, o `createdb` só avisa com um erro e não mexe nele.
-
-## Como subir
-
-1. Crie o `backend/.env` só se ele ainda não existir (`-n` não sobrescreve):
-
-   ```bash
-   cp -n backend/.env.example backend/.env
-   ```
-
-   Na primeira vez, troque `SENHA` pela senha real do Postgres em `DATABASE_URL` e em `TEST_DATABASE_URL`. Para ver a senha:
-
-   ```bash
-   docker exec postgres printenv POSTGRES_PASSWORD
-   ```
-
-   Nunca rode `cp` sem `-n` com o `.env` já preenchido: ele volta para a senha `SENHA` e a API passa a reportar banco fora do ar.
-
-   Para o chat, preencha a chave em `OPENCODE_API_KEY`. O `LLM_MODEL` já vem no exemplo. Se o seu `.env` é antigo, acrescente as duas linhas à mão.
-
-   | Variável | Para quê |
-   |---|---|
-   | `APP_PORT` | porta da API (3100) |
-   | `DATABASE_URL` | banco de dev |
-   | `TEST_DATABASE_URL` | banco de testes |
-   | `REDIS_ADDR` | endereço do Redis |
-   | `REDIS_PREFIX` | prefixo de chaves e filas |
-   | `CORS_ORIGINS` | opcional; lista separada por vírgula; padrão `http://localhost:5180`; `*` é recusado |
-   | `OPENCODE_API_KEY` | chave do OpenCode Go (segredo) |
-   | `LLM_MODEL` | modelo da IA; em uso: `deepseek-v4.1-flash` |
-
-   Sem `OPENCODE_API_KEY` ou `LLM_MODEL`, a API sobe normalmente e só o chat responde 503. A URL do provedor é a do OpenCode Go e está fixa em `backend/app/services/llm.py`.
-
-2. Importe os textos da wiki. **Sem este passo o chat não tem o que citar.** Ele também cria as tabelas no banco de dev.
-
-   1. Em [Special:Export](https://hollowknight.wiki/w/Special:Export), exporte as páginas desejadas, só com a revisão atual.
-   2. Salve os `.xml` em `backend/data/raw/`. A pasta não vem no clone. Na raiz, crie com:
-
-      ```bash
-      mkdir -p backend/data/raw
-      ```
-   3. Na raiz, carregue no banco (rodar de novo substitui todos os trechos, sem duplicar; as conversas ficam):
-
-      ```bash
-      make services
-      cd backend && make import-wiki
-      ```
-
-3. Na raiz, suba tudo de uma vez:
-
-   ```bash
-   make dev
-   ```
-
-   O comando liga os containers Postgres e Redis, espera o Postgres responder, instala as dependências que faltarem, aplica as migrations no banco de dev e sobe a API (http://localhost:3100) e o frontend (http://localhost:5180) juntos. Ctrl+C para os dois; se um cair, o outro também para. Se a porta 3100 ou 5180 já estiver em uso, ele avisa e não sobe.
-
-   Alternativa, em dois terminais:
-
-   ```bash
-   docker start postgres redis   # ou: make services
-   (cd backend && make migrate-up)              # cria ou atualiza as tabelas
-   (cd backend && make run)                     # terminal 1: API
-   (cd frontend && npm install && npm run dev)  # terminal 2: frontend
-   ```
-
-   O `make run` não aplica migrations. Rode `make migrate-up` antes, também depois de atualizar o código.
-
-   A API sobe mesmo com o Postgres fora do ar; nesse caso `/api/health` responde 503. Para apontar o frontend para outra API, copie `frontend/.env.example` para `frontend/.env` e ajuste `VITE_API_URL` (padrão `http://localhost:3100/api`).
-
-4. Confira:
-
-   ```bash
-   curl -i http://localhost:3100/api/health
-   ```
-
-   Esperado: `200` com `{"status":"ok","checks":{"database":"ok","redis":"ok"}}`. Se Postgres ou Redis cair, vem `503` com `"status":"degraded"` (cada check tem timeout de 2s). A documentação interativa da API fica em http://localhost:3100/docs.
-
-   Depois abra http://localhost:5180 e faça uma pergunta.
-
-## Textos da lore
-
-Os textos vêm da [Hollow Knight Wiki](https://hollowknight.wiki/), sob [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). As falas do jogo são da Team Cherry. Os textos não ficam no git. Projeto de fã, sem vínculo com a Team Cherry.
-
-Dá para buscar os trechos direto, sem IA. Os textos são em inglês, então busque em inglês:
+**2. Prepare tudo.** Este comando cria o `backend/.env`, liga os bancos no Docker, instala as dependências e cria as tabelas. Você não precisa configurar banco nem senha.
 
 ```bash
-curl 'http://localhost:3100/api/search?q=pale+king&limit=3'
+make setup
 ```
 
-Primeiro vêm os trechos com todos os termos. Se nenhum tiver todos, vêm os que têm parte deles.
+**3. Coloque a chave.** Abra o `backend/.env` no seu editor e preencha `OPENCODE_API_KEY`. É a única linha a mudar.
 
-## Problemas comuns
+```bash
+nano backend/.env
+```
 
-- `/api/health` com `database: down` e o Postgres no ar: a senha no `backend/.env` está errada (provavelmente ainda `SENHA`). Compare com a senha mostrada por `docker exec postgres printenv POSTGRES_PASSWORD`.
-- Chat responde 503 (a tela diz que a IA não está configurada): falta `OPENCODE_API_KEY` ou `LLM_MODEL` no `backend/.env`. Preencha e reinicie a API.
-- Chat falha com 401 no log, mesmo com o `.env` certo: há outra `OPENCODE_API_KEY` no ambiente do shell (ex.: `~/.bashrc`). Se a API sobe sem o `make`, a variável de ambiente vence o `.env`. Use `make dev` (na raiz) ou `make run` (em `backend/`), que usam a do `.env`.
-- Chat falha e o banco é novo: faltou importar os textos (passo 2).
-- Seus `.env` são anteriores à troca de portas: no `backend/.env`, mude `APP_PORT` para `3100` e `CORS_ORIGINS` para `http://localhost:5180`. Se você tem um `frontend/.env`, mude `VITE_API_URL` para `http://localhost:3100/api`.
-- A tela diz "Não deu para carregar as conversas": confira se a API está no ar. Se você subiu com `make run`, rode `make migrate-up` em `backend/`.
-- "Porta já em uso" no `make dev`: pare o processo antigo. Descubra qual é com `ss -ltnp | grep :5180` (ou `:3100`).
+**4. Importe a wiki.** Este passo é obrigatório: sem ele o chat não tem o que citar. Os textos não vêm no repositório.
 
-## Limitações
+- Abra [Special:Export](https://hollowknight.wiki/w/Special:Export).
+- Cole a lista abaixo na caixa de páginas, uma por linha.
+- Deixe marcado para exportar só a revisão atual e salvar como arquivo. Clique em "Export".
 
-- A IA pode errar detalhes. Confira nas fontes.
-- Não há login. Quem acessa o app vê todas as conversas e pode apagá-las.
-- A API não tem limite de uso. Se for publicada, qualquer visitante pode gastar a cota da sua chave.
-- A lista mostra as 100 conversas atualizadas mais recentemente.
+<details>
+<summary>Lista de páginas para colar (53)</summary>
 
-## Como testar
+```text
+The Knight
+The Radiance
+Hallownest
+The Pale King
+White Lady
+The Hollow Knight
+Pure Vessel
+Hornet (Hollow Knight)
+Vessels
+Broken Vessel
+Void
+Void Entity
+Higher Beings
+Dreamers
+Herrah the Beast
+Monomon the Teacher
+Watcher Knight
+Seer
+Moth Tribe
+Dream Realm
+Godhome
+Troupe Master Grimm
+Nightmare King Grimm
+Quirrel
+Myla
+Elderbug
+Relic Seeker Lemm
+Bardoon
+Unn
+Moss Prophet
+Mosskin Tribe
+Mantis Tribe
+Mantis Lords
+Traitor Lord
+Spider Tribe
+Midwife
+Hive Queen Vespa
+Five Great Knights
+Ancient Civilisation
+White Palace
+The Abyss (Hollow Knight)
+City of Tears
+Deepnest
+Dirtmouth
+Resting Grounds
+Lore Tablets (Hollow Knight)
+Endings (Hollow Knight)
+Infection
+Soul
+Dream Nail
+Godseeker
+Wyrms
+Forgotten Crossroads
+```
 
-Na raiz, backend e frontend juntos:
+</details>
+
+Depois, crie a pasta e mova para ela o `.xml` baixado:
+
+```bash
+mkdir -p backend/data/raw
+```
+
+Por fim, carregue no banco:
+
+```bash
+make -C backend import-wiki
+```
+
+No fim aparece quantas páginas e trechos entraram. Com a lista acima, em dezembro de 2026: 53 páginas e 479 trechos. O número muda quando a wiki muda.
+
+**5. Inicie o projeto.** Depois abra http://localhost:5180 no navegador.
+
+```bash
+make dev
+```
+
+Para parar, aperte `Ctrl+C` no terminal.
+
+Nos próximos dias, rode só `make dev`.
+
+### Se algo der errado
+
+| O que aparece | O que fazer |
+|---|---|
+| `Cannot connect to the Docker daemon` | Abra o Docker e rode o mesmo comando de novo. |
+| `Porta 3100 já está em uso` (ou 5180) | [Ache o programa que usa a porta](docs/configuracao.md#portas), feche-o e rode `make dev` de novo. |
+| O Docker diz que a porta 5434 ou 6381 está em uso | [Ache o programa que usa a porta](docs/configuracao.md#portas), feche-o e rode o mesmo comando de novo. |
+| `Nenhuma página com conteúdo em ...` | Confira se o `.xml` está em `backend/data/raw/` e repita o passo 4. |
+| O chat diz que não encontrou nada na wiki | Faça o passo 4. Se já fez, a página sobre o assunto pode não estar na lista. |
+| `A IA não está configurada no servidor` | Preencha `OPENCODE_API_KEY` em `backend/.env` e confira se `LLM_MODEL` está lá (o exemplo já vem com ele). Pare com `Ctrl+C` e rode `make dev`. |
+| `A IA não conseguiu responder` | Veja o erro no terminal. Se for 401, confira a chave em `backend/.env`. |
+| `Não deu para carregar as conversas` | Confira [se a API e o banco estão no ar](docs/configuracao.md#conferir-se-a-api-está-no-ar). |
+| Banco `down` depois de atualizar um clone antigo | [Atualize o `.env` antigo](docs/configuracao.md#env-antigo). |
+| Erro depois de atualizar o projeto | [Atualize dependências e tabelas](docs/configuracao.md#depois-de-atualizar-o-projeto). |
+| `make dev` falha no macOS | Use [dois terminais](docs/configuracao.md#rodar-em-dois-terminais). |
+
+Veja também: [desligar os bancos ou apagar os dados](docs/configuracao.md#desligar-os-bancos).
+
+## Telas
+
+Prints do app. Os trechos mostrados são da [Hollow Knight Wiki](https://hollowknight.wiki/), sob [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Página das fontes abaixo: [City of Tears](https://hollowknight.wiki/w/City_of_Tears).
+
+**Resposta com citações**
+
+![Resposta sobre de onde vem a chuva da Cidade das Lágrimas, com citações numeradas, a linha de tokens gastos, o começo das fontes e, à esquerda, três conversas salvas.](docs/imagens/resposta.png)
+
+**Fontes**
+
+![Lista de fontes com três trechos da página City of Tears, cada um com o link "Abrir na wiki". O trecho 2 está aberto, em inglês, e diz que a água vaza do Blue Lake e causa a chuva. No fim, a licença CC BY-SA 3.0.](docs/imagens/fontes.png)
+
+**Celular**
+
+![Duas telas de celular: à esquerda, a resposta sobre os três Sonhadores; à direita, a gaveta com as três conversas salvas, cada uma com o botão de apagar.](docs/imagens/celular.png)
+
+## O que tem de interessante
+
+- **Agente com tool calling.** O modelo busca na wiki com uma ferramenta, em até 4 rodadas, antes de responder.
+- **Busca textual no próprio Postgres.** Sem banco vetorial nem embeddings.
+- **Fontes para conferir.** Cada número abre o trecho usado, com link para a wiki.
+- **Respostas em streaming (SSE).** A tela mostra o que está sendo buscado e o texto chegando.
+- **Nomes em português.** Um [glossário](docs/chat.md#nomes-em-português) orienta o modelo. Não é a lista oficial do jogo.
+- **Tokens por resposta.** Cada resposta mostra quanto gastou no modelo.
+- **Eval com 16 perguntas.** `deepseek-v4.1-flash` passou nas checagens automáticas em 16 de 16, em uma execução. O glossário mudou um pouco depois dela. [Detalhes](docs/evals.md#resultado-atual).
+- **Testes no backend e no frontend.** O backend segue TDD. Frontend com Vitest.
+
+Stack: Python 3.13 com FastAPI, SQLAlchemy assíncrono e Alembic, Postgres, Redis, React, TypeScript, Tailwind e Vite.
+
+## Testes
+
+Na raiz, backend e frontend juntos. Precisa do Docker ligado e do `backend/.env`, criado pelo `make setup`. Na primeira vez, precisa de internet.
 
 ```bash
 make test
-make lint   # lint e tipos
+make lint
 ```
 
-Separados:
-
-Backend (em `backend/`):
+`make test` não chama a IA e não gasta cota. Para rodar cada parte:
 
 ```bash
-make test         # aplica as migrations no banco de teste e roda o pytest
-make lint         # Ruff e mypy
-make format       # formata e corrige o que der
-make migrate-up   # aplica as migrations no banco de dev
+make -C backend test       # migrations no banco de teste e pytest
+make -C backend lint       # Ruff e mypy
+make -C backend format     # formata e corrige o que der
+npm --prefix frontend test
+npm --prefix frontend run lint
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
 ```
 
-Frontend (em `frontend/`):
+O GitHub Actions roda testes, lint, typecheck e build a cada push na `main` e em cada pull request (`.github/workflows/ci.yml`).
 
-```bash
-npm test
-npm run lint
-npm run typecheck
-npm run build
-```
+## Estrutura
 
-## Evals
+- `backend/`: API em FastAPI (`app/`, `alembic/`, `tests/`, `evals/`).
+- `frontend/`: interface em React, com Vite.
+- `docs/`: guias e contrato da API.
+- `docker-compose.yml`: Postgres e Redis para desenvolvimento.
 
-O projeto usa só o `deepseek-v4.1-flash` no chat, escolhido pelos evals. Para avaliá-lo, rode em `backend/` (gasta a cota da sua chave):
+## Documentação
 
-```bash
-make eval MODELS="deepseek-v4.1-flash"
-```
+- [Configuração](docs/configuracao.md): dois terminais, portas, variáveis, bancos e importação.
+- [Chat com IA](docs/chat.md): busca, citações, glossário e endpoints.
+- [Conversas salvas](docs/conversas.md): histórico e tokens por resposta.
+- [Evals](docs/evals.md): como medir o chat e o resultado atual.
+- [Contrato da API](docs/api-contract.md): formato das respostas, erros e endpoints.
 
-Para comparar com outro modelo:
+## Aviso de uso local
 
-```bash
-make eval MODELS="deepseek-v4.1-flash mimo-v2.6-flash"
-```
+Não há login nem limite de uso. Quem acessa o app vê e apaga todas as conversas, e pode gastar a cota da sua chave. A API, o frontend e os bancos só escutam na sua máquina. Não publique o app na internet.
 
-Opções, relatório e custo em [docs/evals.md](docs/evals.md).
+A IA pode errar detalhes. Confira nas fontes.
 
-## Agentes e skills
+## Desenvolvimento com agentes
 
-Os agentes e as skills ficam em `.claude/`. Frontend e backend usam a skill `ponytail` (menor mudança completa) em `.claude/skills/`, e a revisão usa `ponytail-review`.
+Os agentes e as skills que ajudaram a construir o projeto ficam em `.claude/`: papéis, regras e roteiros de tarefa.
 
-## Contrato da API
+## Licença
 
-Formato de respostas, erros e endpoints: [docs/api-contract.md](docs/api-contract.md).
+O código é MIT. Veja [LICENSE](LICENSE) ou a tradução em [LICENCA.md](LICENCA.md).
+
+A licença MIT não cobre o conteúdo do jogo nem da wiki:
+
+- Os textos da [Hollow Knight Wiki](https://hollowknight.wiki/) são [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/). Eles não estão no repositório, só aparecem nas imagens.
+- O jogo Hollow Knight e suas falas são da Team Cherry.
+
+Projeto de fã, sem vínculo com a Team Cherry.

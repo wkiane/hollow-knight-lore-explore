@@ -8,10 +8,24 @@ Cada resposta passa por checagens automáticas (sem IA) e por um juiz (outro mod
 
 Os evals usam o mesmo código do chat. Eles só leem o banco: as conversas salvas não mudam.
 
+## Resultado atual
+
+Rodada de 22/12/2026, `deepseek-v4.1-flash`, 16 perguntas, uma execução cada, juiz `qwen4-max`:
+
+| Medida | Resultado |
+|---|---|
+| respondeu sem erro | 16 de 16 |
+| passou nas checagens automáticas | 16 de 16 |
+| fidelidade (média do juiz, 1 a 5) | 5,0 |
+| idioma (média do juiz, 1 a 5) | 5,0 |
+| resolveu | sim em 16 |
+
+Leia com cuidado. É uma execução só, e o juiz é otimista com o português. Depois dela, o glossário teve um ajuste de nomes; 4 perguntas foram repetidas 3 vezes, sem juiz, e passaram nas checagens (12 de 12).
+
 ## Antes de rodar
 
 - O Postgres precisa estar no ar (`make services`, na raiz).
-- A wiki precisa estar importada (veja "Como subir" no [README](../README.md)).
+- A wiki precisa estar importada (passo 4 do [README](../README.md#como-rodar)).
 - `OPENCODE_API_KEY` precisa estar no `backend/.env`.
 
 `make eval` gasta a cota da sua chave. Veja [Custo](#custo).
