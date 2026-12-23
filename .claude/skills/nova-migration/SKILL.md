@@ -38,4 +38,4 @@ Rode tudo dentro de `backend/`.
 ## Bancos
 
 - Dev: `hollow_knight_lore_explore`. Teste: `hollow_knight_lore_explore_test`.
-- Ambos no container `postgres`. URLs em `backend/.env`.
+- Ambos no Postgres do `docker-compose.yml`. URLs em `backend/.env`.

@@ -55,7 +55,7 @@ O revisor confere essa ordem no `git log`. Funcionalidade sem commit de teste an
 
 ## Banco e Redis
 
-- Containers locais sempre rodando: `postgres` (porta 5432) e `redis` (porta 6379). Nunca crie containers novos.
+- Postgres e Redis vêm do `docker-compose.yml` da raiz (`make services`), portas 5434 e 6381. As portas em uso são as do `backend/.env`. Nunca crie outros containers.
 - Bancos: `hollow_knight_lore_explore` e `hollow_knight_lore_explore_test`.
 - Credenciais estão em `backend/.env` (já copiado para o worktree). Nunca escreva senha em código ou em arquivo versionado. Variável nova? Adicione também em `backend/.env.example`.
 - O Redis é compartilhado com outros projetos: toda chave ou fila começa com `REDIS_PREFIX`. Nunca rode `FLUSHALL` nem `FLUSHDB`.
