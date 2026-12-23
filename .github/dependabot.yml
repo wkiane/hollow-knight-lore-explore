@@ -1,0 +1,25 @@
+# Um pull request por área, uma vez por mês. Correções de segurança: ligue em Settings > Advanced Security.
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /backend
+    schedule: { interval: monthly }
+    groups:
+      backend: { patterns: ["*"] }
+  - package-ecosystem: npm
+    directory: /frontend
+    schedule: { interval: monthly }
+    groups:
+      frontend: { patterns: ["*"] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups:
+      actions: { patterns: ["*"] }
+  - package-ecosystem: docker-compose
+    directory: /
+    schedule: { interval: monthly }
+    ignore:
+      # O volume de uma versão maior do Postgres não abre na seguinte.
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]

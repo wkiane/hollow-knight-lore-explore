@@ -1,9 +1,13 @@
 SHELL := /bin/bash
 
-PG_CONTAINER    := postgres
-REDIS_CONTAINER := redis
+.PHONY: setup dev services install test lint
 
-.PHONY: dev services install test lint
+## make setup: prepara tudo na primeira vez (backend/.env, bancos, dependências e tabelas)
+setup:
+	@[ -f backend/.env ] || cp backend/.env.example backend/.env
+	@$(MAKE) --no-print-directory services install
+	@cd backend && $(MAKE) --no-print-directory migrate-up
+	@echo "Pronto. Preencha OPENCODE_API_KEY em backend/.env e rode: make dev"
 
 ## make dev: sobe Postgres/Redis, API (:3100) e frontend (:5180). Ctrl+C para tudo.
 dev: services install
@@ -19,11 +23,9 @@ dev: services install
 	( cd frontend && npm run dev ) & \
 	wait -n
 
-## make services: liga os containers de Postgres e Redis e espera o Postgres responder
+## make services: liga o Postgres e o Redis do docker-compose.yml e espera responderem
 services:
-	@docker start $(PG_CONTAINER) $(REDIS_CONTAINER) >/dev/null
-	@for i in $$(seq 30); do docker exec $(PG_CONTAINER) pg_isready -q -h localhost && exit 0; sleep 1; done; \
-	echo "Postgres não respondeu em 30s. Veja: docker logs $(PG_CONTAINER)"; exit 1
+	@docker compose up -d --wait
 
 ## make install: instala dependências do frontend se faltarem
 install:
