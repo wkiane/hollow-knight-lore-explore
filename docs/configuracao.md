@@ -29,6 +29,8 @@ npm --prefix frontend run dev
 
 `make -C backend run` não aplica migrations. Por isso o `migrate-up` vem antes.
 
+Se você subir a API sem o `make`, passe `--no-proxy-headers` ao uvicorn. A flag é obrigatória: sem ela, o uvicorn aceita o `X-Forwarded-For` de conexões da própria máquina, e o IP do [limite de perguntas](chat.md#limite-de-perguntas) pode ser falsificado. `make dev` e `make -C backend run` já passam a flag.
+
 ### Conferir se a API está no ar
 
 ```bash
@@ -117,6 +119,11 @@ O `backend/.env` nasce de `backend/.env.example` (o `make setup` cria, se não e
 | `CORS_ORIGINS` | opcional. Lista separada por vírgula. Padrão `http://localhost:5180`. `*` é recusado |
 | `OPENCODE_API_KEY` | chave do OpenCode Go (segredo) |
 | `LLM_MODEL` | modelo da IA. Em uso: `deepseek-v4.1-flash` |
+| `CHAT_LIMIT_PER_MINUTE` | opcional. Perguntas por IP, por minuto. Padrão 10 |
+| `CHAT_LIMIT_PER_DAY` | opcional. Perguntas por IP, por dia. Padrão 200 |
+| `CHAT_LIMIT_GLOBAL_PER_DAY` | opcional. Perguntas de todos juntos, por dia. Padrão 1000 |
+
+Os três [limites](chat.md#limite-de-perguntas) aceitam inteiros a partir de 1. Com 0 ou texto, a API não sobe.
 
 Sem `OPENCODE_API_KEY` ou `LLM_MODEL`, a API sobe e só o chat responde 503. A URL do provedor está fixa em `backend/app/services/llm.py`.
 

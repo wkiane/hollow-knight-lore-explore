@@ -38,6 +38,47 @@ Primeiro vêm os trechos com todos os termos. Se nenhum tiver todos, vêm os que
 
 Formatos e erros: [contrato da API](api-contract.md).
 
+## Limite de perguntas
+
+`POST /api/chat` tem limite, contado no Redis, para proteger a cota da sua chave. São três janelas fixas em UTC:
+
+| Janela | Variável | Padrão |
+|---|---|---|
+| por IP, por minuto | `CHAT_LIMIT_PER_MINUTE` | 10 |
+| por IP, por dia | `CHAT_LIMIT_PER_DAY` | 200 |
+| de todos juntos, por dia | `CHAT_LIMIT_GLOBAL_PER_DAY` | 1000 |
+
+As variáveis são [opcionais](configuracao.md#variáveis-do-backend). As janelas de um dia viram à meia-noite UTC.
+
+### Regras
+
+- O limite é checado antes do banco e da IA. Pergunta bloqueada não chama a IA e não é salva.
+- Pergunta bloqueada não conta em nenhuma janela. Um script Lua no Redis checa e conta de uma vez.
+- Pergunta que passou conta, mesmo que falhe depois. Na implementação atual, pedido com campo inválido (422) também conta.
+- IPv6 é agrupado por /64, porque um cliente costuma ter o bloco inteiro.
+- Estourou: `429 RATE_LIMITED`, com o header `Retry-After` (segundos até liberar).
+- Redis fora do ar ou sem resposta em 1 s: `503 RATE_LIMIT_UNAVAILABLE`. É de propósito: sem contar, o chat não aceita perguntas.
+- As outras rotas não têm limite. Os [evals](evals.md) não passam por ele.
+
+### Na tela
+
+- O aviso mostra quanto falta, como em "Limite de perguntas atingido. Tente de novo em 42 s."
+- O envio fica bloqueado em todas as conversas até liberar. O texto do campo é preservado.
+- "Tentar de novo" reenvia a pergunta recusada, depois da espera.
+- Recarregar a página esquece a espera, mas o servidor recusa de novo.
+
+### Zerar em dev
+
+Com os bancos no ar, na raiz do projeto:
+
+```bash
+docker compose exec redis sh -c "redis-cli --scan --pattern 'hollow_knight_lore_explore:ratelimit:*' | xargs -r redis-cli del"
+```
+
+`hollow_knight_lore_explore` é o `REDIS_PREFIX` do `backend/.env.example`. Se você mudou o prefixo, troque no comando. O comando apaga só as chaves do limite.
+
+Formatos e regras: [contrato da API](api-contract.md#post-chat).
+
 ## Nomes em português
 
 Nas respostas em português, o prompt manda a IA seguir um glossário fixo e deixar em inglês o nome fora da lista. É uma instrução, não uma garantia: o modelo pode descumprir. As traduções foram aprovadas pelo dono do projeto, mas **não são a lista oficial do jogo**: parte veio de guias em português, parte é escolha do projeto.
@@ -71,4 +112,5 @@ O servidor também apaga o parêntese que só repete o nome, como em "Hornet (Ho
 
 - A IA pode errar detalhes.
 - Ela só conhece as páginas importadas.
-- Não há login nem limite de uso.
+- Não há login.
+- Atrás de um proxy, todos os visitantes chegam com o IP do proxy e dividem o mesmo limite por IP. O servidor ignora `X-Forwarded-For`, e não há opção para usar o IP real.
