@@ -3,9 +3,11 @@ from collections.abc import AsyncIterator
 from uuid import UUID, uuid4
 
 import pytest
+from redis.asyncio import Redis
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
+from app.database import create_redis
 from app.models import Conversation
 from app.services.lore import replace_passages
 from tests.db import passage, rollback_session
@@ -33,6 +35,22 @@ def test_database_url() -> str:
 @pytest.fixture
 def redis_addr() -> str:
     return _required_env("REDIS_ADDR")
+
+
+@pytest.fixture
+async def redis(redis_addr: str) -> AsyncIterator[Redis]:
+    client = create_redis(redis_addr)
+    yield client
+    await client.aclose()
+
+
+@pytest.fixture
+async def redis_prefix(redis: Redis) -> AsyncIterator[str]:
+    """Prefixo só deste teste. O Redis é compartilhado: apaga só as chaves dele."""
+    prefix = f"test_{uuid4().hex}"
+    yield prefix
+    async for key in redis.scan_iter(match=f"{prefix}:*", count=1000):
+        await redis.delete(key)
 
 
 @pytest.fixture

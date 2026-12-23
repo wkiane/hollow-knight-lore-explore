@@ -15,6 +15,16 @@ logger = logging.getLogger(__name__)
 INTERNAL_MESSAGE = "erro interno"
 
 
+class ApiError(HTTPException):
+    """Erro com código próprio. A mensagem chega ao cliente até em 5xx: nada interno nela."""
+
+    def __init__(
+        self, status: int, code: str, message: str, headers: Mapping[str, str] | None = None
+    ) -> None:
+        super().__init__(status, message, headers)
+        self.code = code
+
+
 def error_response(
     status: int, code: str, message: str, headers: Mapping[str, str] | None = None
 ) -> JSONResponse:
@@ -27,6 +37,8 @@ def _code_for(status: int) -> str:
 
 
 async def _http_error(request: Request, exc: HTTPException) -> JSONResponse:
+    if isinstance(exc, ApiError):
+        return error_response(exc.status_code, exc.code, exc.detail, exc.headers)
     message = exc.detail
     if exc.status_code >= 500:
         logger.error("%s %s: %s", request.method, request.url.path, exc.detail)

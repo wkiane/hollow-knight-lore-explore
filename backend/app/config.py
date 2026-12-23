@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-from pydantic import SecretStr, field_validator
+from pydantic import PositiveInt, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 DEFAULT_CORS_ORIGINS = ["http://localhost:5180"]
@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     # Sem as duas, a API sobe e só o /api/chat fica fora (503).
     opencode_api_key: SecretStr | None = None
     llm_model: str | None = None
+    # Perguntas no /api/chat: por IP e de todos juntos.
+    chat_limit_per_minute: PositiveInt = 10
+    chat_limit_per_day: PositiveInt = 200
+    chat_limit_global_per_day: PositiveInt = 1000
 
     @field_validator("cors_origins", mode="before")
     @classmethod

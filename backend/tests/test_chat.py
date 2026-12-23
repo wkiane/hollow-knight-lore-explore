@@ -16,7 +16,7 @@ from app.config import Settings
 from app.database import get_session
 from app.main import create_app
 from app.models import Conversation, Turn
-from app.routes.chat import get_previous_turns
+from app.routes.chat import get_previous_turns, limit_questions
 from app.services.chat import MAX_SEARCH_ROUNDS, Delta, Event, Searching, Sources, answer
 from app.services.conversations import delete_conversation, get_conversation, save_turn
 from app.services.llm import Llm, LlmError
@@ -453,6 +453,7 @@ async def test_perguntas_simultaneas_nao_misturam_o_consumo(db: AsyncSession) ->
 def app_with(url: str, llm: Llm | None, db: AsyncSession | None = None) -> FastAPI:
     app = create_app(Settings(_env_file=None, database_url=url, redis_addr="127.0.0.1:1"))
     app.state.llm = llm
+    app.dependency_overrides[limit_questions] = lambda: None  # testado em test_rate_limit.py
     if db:
         app.dependency_overrides[get_session] = lambda: db
     return app
@@ -853,6 +854,7 @@ async def test_sem_ia_configurada_a_api_sobe_e_o_chat_devolve_503(
     app = create_app(
         Settings(_env_file=None, database_url=test_database_url, redis_addr="127.0.0.1:1")
     )
+    app.dependency_overrides[limit_questions] = lambda: None
 
     async with app.router.lifespan_context(app):
         response = await post(app, body())

@@ -39,6 +39,17 @@ async def test_redis_responde(redis_addr: str) -> None:
         await client.aclose()
 
 
+async def test_fechar_o_cliente_fecha_as_conexoes_do_pool(redis_addr: str) -> None:
+    client = create_redis(redis_addr)
+    await ping_redis(client)
+    connection = await client.connection_pool.get_connection()  # type: ignore[no-untyped-call]
+    assert connection.is_connected
+
+    await client.aclose()
+
+    assert not connection.is_connected
+
+
 async def test_redis_fora_do_ar_falha() -> None:
     client = create_redis("127.0.0.1:1")
 

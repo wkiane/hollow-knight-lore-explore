@@ -7,7 +7,7 @@ As duas são preguiçosas: a API sobe mesmo com elas fora do ar, e o
 from collections.abc import AsyncIterator
 
 from fastapi import Request
-from redis.asyncio import Redis
+from redis.asyncio import BlockingConnectionPool, Redis
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
@@ -27,7 +27,9 @@ async def ping_postgres(engine: AsyncEngine) -> None:
 
 
 def create_redis(addr: str) -> Redis:
-    return Redis.from_url(f"redis://{addr}")
+    # O pool padrão dá erro quando enche: uma rajada pareceria Redis fora do ar. Este espera
+    # uma conexão, e o prazo é de quem chama (1s no limite de perguntas, 2s no health).
+    return Redis.from_pool(BlockingConnectionPool.from_url(f"redis://{addr}"))
 
 
 async def ping_redis(client: Redis) -> None:
