@@ -89,6 +89,13 @@ class RateLimiter:
         except (RedisError, OSError) as exc:  # TimeoutError é OSError
             logger.error("limite de perguntas indisponível: %r", exc)
             raise RateLimitUnavailableError from exc
+        if (
+            not isinstance(blocked, list)
+            or len(blocked) != len(windows)
+            or any(hit not in (0, 1) for hit in blocked)
+        ):
+            logger.error("limite de perguntas: resposta inesperada do Redis: %r", blocked)
+            raise RateLimitUnavailableError
 
         full = [
             (left, message)
