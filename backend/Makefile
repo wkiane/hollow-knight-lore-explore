@@ -9,7 +9,7 @@ install:
 	uv sync --quiet
 
 run: install
-	uv run uvicorn --factory app.main:create_app --port $(APP_PORT) --reload
+	uv run uvicorn --factory app.main:create_app --port $(APP_PORT) --no-proxy-headers --reload
 
 test: install migrate-test
 	uv run pytest
