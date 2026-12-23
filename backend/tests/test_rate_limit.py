@@ -1,5 +1,6 @@
 import asyncio
 import time
+from collections import Counter
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -12,8 +13,10 @@ from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
-from app.database import create_redis, get_session
+from app.database import create_redis, get_session, ping_redis
 from app.main import create_app
+from app.services import rate_limit
+from app.services.health import check
 from app.services.rate_limit import RateLimitedError, RateLimiter, RateLimitUnavailableError
 from tests.llm import FakeProvider
 
@@ -127,6 +130,23 @@ async def test_simultaneas_nunca_passam_do_limite(
     assert results.count(None) == 5
     assert sum(isinstance(result, RateLimitedError) for result in results) == 35
     assert set((await counters(redis, redis_prefix)).values()) == {5}
+
+
+async def test_rajada_espera_conexao_e_nao_derruba_o_redis(
+    limiter: MakeLimiter, redis: Redis, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Prazos folgados: aqui importa esperar a conexão, não a velocidade da máquina.
+    monkeypatch.setattr(rate_limit, "TIMEOUT_S", 15)
+    limit = limiter(per_minute=5)
+
+    *results, health = await asyncio.gather(
+        *(limit.check(IP, NOW) for _ in range(500)),
+        check(lambda: ping_redis(redis), timeout_s=15),
+        return_exceptions=True,
+    )
+
+    assert Counter(map(type, results)) == {type(None): 5, RateLimitedError: 495}
+    assert health == "ok"
 
 
 @pytest.mark.parametrize(
