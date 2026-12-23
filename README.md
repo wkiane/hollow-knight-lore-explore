@@ -135,6 +135,8 @@ Nos próximos dias, rode só `make dev`.
 | O chat diz que não encontrou nada na wiki | Faça o passo 4. Se já fez, a página sobre o assunto pode não estar na lista. |
 | `A IA não está configurada no servidor` | Preencha `OPENCODE_API_KEY` em `backend/.env` e confira se `LLM_MODEL` está lá (o exemplo já vem com ele). Pare com `Ctrl+C` e rode `make dev`. |
 | `A IA não conseguiu responder` | Veja o erro no terminal. Se for 401, confira a chave em `backend/.env`. |
+| `Limite de perguntas atingido. Tente de novo em ...` | Espere o tempo indicado. Veja os [limites e como zerar em dev](docs/chat.md#limite-de-perguntas). |
+| `O chat está temporariamente indisponível. Tente de novo daqui a pouco.` | O Redis não respondeu. Rode `make services` e tente de novo. |
 | `Não deu para carregar as conversas` | Confira [se a API e o banco estão no ar](docs/configuracao.md#conferir-se-a-api-está-no-ar). |
 | Banco `down` depois de atualizar um clone antigo | [Atualize o `.env` antigo](docs/configuracao.md#env-antigo). |
 | Erro depois de atualizar o projeto | [Atualize dependências e tabelas](docs/configuracao.md#depois-de-atualizar-o-projeto). |
@@ -165,6 +167,7 @@ Prints do app. Os trechos mostrados são da [Hollow Knight Wiki](https://hollowk
 - **Fontes para conferir.** Cada número abre o trecho usado, com link para a wiki.
 - **Respostas em streaming (SSE).** A tela mostra o que está sendo buscado e o texto chegando.
 - **Nomes em português.** Um [glossário](docs/chat.md#nomes-em-português) orienta o modelo. Não é a lista oficial do jogo.
+- **Limite de perguntas.** Por IP e no total, contado no Redis, para proteger a cota da sua chave. [Detalhes](docs/chat.md#limite-de-perguntas).
 - **Tokens por resposta.** Cada resposta mostra quanto gastou no modelo.
 - **Eval com 16 perguntas.** `deepseek-v4.1-flash` passou nas checagens automáticas em 16 de 16, em uma execução. O glossário mudou um pouco depois dela. [Detalhes](docs/evals.md#resultado-atual).
 - **Testes no backend e no frontend.** O backend segue TDD. Frontend com Vitest.
@@ -211,7 +214,7 @@ O GitHub Actions roda testes, lint, typecheck e build a cada push na `main` e em
 
 ## Aviso de uso local
 
-Não há login nem limite de uso. Quem acessa o app vê e apaga todas as conversas, e pode gastar a cota da sua chave. A API, o frontend e os bancos só escutam na sua máquina. Não publique o app na internet.
+Não há login. Quem acessa o app vê e apaga todas as conversas, e pode gastar a cota da sua chave até o [limite de perguntas](docs/chat.md#limite-de-perguntas). A API, o frontend e os bancos só escutam na sua máquina. Não publique o app na internet.
 
 A IA pode errar detalhes. Confira nas fontes.
 
