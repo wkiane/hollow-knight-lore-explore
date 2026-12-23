@@ -77,6 +77,10 @@ docker compose exec redis sh -c "redis-cli --scan --pattern 'hollow_knight_lore_
 
 `hollow_knight_lore_explore` é o `REDIS_PREFIX` do `backend/.env.example`. Se você mudou o prefixo, troque no comando. O comando apaga só as chaves do limite.
 
+Depois do comando, recarregue a página: uma aba que já está esperando só libera quando o tempo acaba.
+
+O comando limpa o Redis do `docker-compose.yml`. Com um [`.env` antigo](configuracao.md#env-antigo), que aponta para outro Redis, ele termina sem erro e não zera nada.
+
 Formatos e regras: [contrato da API](api-contract.md#post-chat).
 
 ## Nomes em português
