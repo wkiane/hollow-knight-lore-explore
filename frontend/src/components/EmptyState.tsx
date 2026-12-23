@@ -1,6 +1,6 @@
 import Lantern from './Lantern';
 
-type EmptyStateProps = { onAsk: (question: string) => void };
+type EmptyStateProps = { onAsk: (question: string) => void; disabled: boolean };
 
 const SUGGESTIONS = [
   'Quem é o Rei Pálido?',
@@ -9,7 +9,7 @@ const SUGGESTIONS = [
   'Para que serve a Alma?',
 ];
 
-export default function EmptyState({ onAsk }: EmptyStateProps) {
+export default function EmptyState({ onAsk, disabled }: EmptyStateProps) {
   return (
     <div className="flex flex-1 flex-col items-center text-center">
       {/* a corrente desce do teto da caverna até a lanterna */}
@@ -22,7 +22,12 @@ export default function EmptyState({ onAsk }: EmptyStateProps) {
       <ul className="mt-8 grid w-full gap-x-8 sm:grid-cols-2" aria-label="Perguntas sugeridas">
         {SUGGESTIONS.map((question) => (
           <li key={question} className="border-t border-mist/25">
-            <button type="button" onClick={() => onAsk(question)} className="h-full w-full py-3 text-left hover:text-lumen">
+            <button
+              type="button"
+              onClick={() => onAsk(question)}
+              disabled={disabled}
+              className="h-full w-full py-3 text-left enabled:hover:text-lumen disabled:text-mist/60"
+            >
               {question}
             </button>
           </li>

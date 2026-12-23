@@ -1,6 +1,9 @@
 import type { ChatEvent, License, Turn, Usage } from '../types/chat';
 import type { SavedTurn } from '../types/conversation';
 
+/** Limite de perguntas em vigor: fim no relógio do sistema (ms), fim no de `performance.now()` e duração (s). */
+export type Limit = { until: number; deadline: number; seconds: number };
+
 export type ChatState = {
   conversationId: string;
   turns: Turn[];
@@ -8,6 +11,8 @@ export type ChatState = {
   view: 'ready' | 'loading' | 'error' | 'notFound';
   /** Houve pergunta nesta visita: só então o status do último turno é anunciado. */
   live: boolean;
+  /** Último limite de perguntas. Vale para todas as conversas. */
+  limit: Limit | null;
 };
 
 export type ChatAction =
@@ -17,6 +22,7 @@ export type ChatAction =
   | { type: 'DONE'; id: string; usage: Usage | null }
   | { type: 'FAIL'; id: string; code: string }
   | { type: 'STOP' }
+  | { type: 'LIMITED'; limit: Limit | null }
   | { type: 'RESET'; conversationId: string }
   | { type: 'OPEN'; conversationId: string }
   | { type: 'LOADED'; conversationId: string; license: License; turns: SavedTurn[] }
@@ -74,10 +80,12 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...state,
         turns: state.turns.map((t) => (t.status === 'streaming' ? { ...t, status: 'stopped', searching: null } : t)),
       };
+    case 'LIMITED':
+      return { ...state, limit: action.limit };
     case 'RESET':
-      return { conversationId: action.conversationId, turns: [], view: 'ready', live: false };
+      return { ...state, conversationId: action.conversationId, turns: [], view: 'ready', live: false };
     case 'OPEN':
-      return { conversationId: action.conversationId, turns: [], view: 'loading', live: false };
+      return { ...state, conversationId: action.conversationId, turns: [], view: 'loading', live: false };
     // Resposta atrasada de outra conversa é ignorada: vale a última escolhida.
     case 'LOADED':
       if (action.conversationId !== state.conversationId) return state;

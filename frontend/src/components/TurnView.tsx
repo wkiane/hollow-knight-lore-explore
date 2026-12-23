@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import type { Turn } from '../types/chat';
 import AnswerText from './AnswerText';
 import SourceList from './SourceList';
@@ -8,9 +9,12 @@ type TurnViewProps = {
   turn: Turn;
   /** Só o último turno pode ser reenviado. */
   onRetry?: () => void;
+  /** Quanto falta do limite de perguntas; null se o servidor não disse. */
+  secondsLeft: number | null;
+  errorRef?: Ref<HTMLParagraphElement>;
 };
 
-export default function TurnView({ turn, onRetry }: TurnViewProps) {
+export default function TurnView({ turn, onRetry, secondsLeft, errorRef }: TurnViewProps) {
   const streaming = turn.status === 'streaming';
 
   function showSource(number: number) {
@@ -48,14 +52,19 @@ export default function TurnView({ turn, onRetry }: TurnViewProps) {
           <p className="mt-3 text-mist">
             Resposta interrompida.{' '}
             {onRetry && (
-              <button type="button" onClick={onRetry} className="text-lumen underline underline-offset-4">
+              <button
+                type="button"
+                onClick={onRetry}
+                disabled={Boolean(secondsLeft)}
+                className="text-lumen underline underline-offset-4 disabled:text-mist/60 disabled:no-underline"
+              >
                 Tentar de novo
               </button>
             )}
           </p>
         )}
 
-        {turn.status === 'error' && <TurnError code={turn.errorCode} onRetry={onRetry} />}
+        {turn.status === 'error' && <TurnError code={turn.errorCode} onRetry={onRetry} secondsLeft={secondsLeft} messageRef={errorRef} />}
       </div>
 
       {turn.license && turn.sources.length > 0 && (

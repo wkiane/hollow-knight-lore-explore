@@ -4,21 +4,27 @@ import ConversationList from '../components/ConversationList';
 import ConversationNotice from '../components/ConversationNotice';
 import ConversationPanel from '../components/ConversationPanel';
 import DeleteConfirm from '../components/DeleteConfirm';
-import { errorMessage } from '../components/errorMessage';
+import { errorMessage, limitMessage } from '../components/errorMessage';
 import EmptyState from '../components/EmptyState';
+import LimitStatus from '../components/LimitStatus';
 import ListFailureStatus from '../components/ListFailureStatus';
 import Modal from '../components/Modal';
 import TurnView from '../components/TurnView';
 import { useChat } from '../hooks/useChat';
 import { useConversations } from '../hooks/useConversations';
+import { useOffScreen } from '../hooks/useOffScreen';
 import { useStickToBottom } from '../hooks/useStickToBottom';
 import type { Turn } from '../types/chat';
 import type { ConversationSummary } from '../types/conversation';
 
-function announcement(turn: Turn): string {
+/** `limitSeconds` não muda durante a contagem, para o aviso ser lido uma vez só. */
+function announcement(turn: Turn, limitSeconds: number | null): string {
   if (turn.status === 'done') return 'Resposta pronta.';
   if (turn.status === 'stopped') return 'Resposta interrompida.';
-  if (turn.status === 'error') return `A resposta falhou. ${errorMessage(turn.errorCode)}`;
+  if (turn.status === 'error') {
+    const reason = turn.errorCode === 'RATE_LIMITED' ? limitMessage(limitSeconds) : errorMessage(turn.errorCode);
+    return `A resposta falhou. ${reason}`;
+  }
   return turn.searching ? `Buscando na wiki: ${turn.searching}` : 'Respondendo.';
 }
 
@@ -43,12 +49,18 @@ export default function ChatPage() {
   const deleted = useRef(false);
 
   const last = chat.turns.at(-1);
+  const limited = chat.secondsLeft > 0;
+  // null: o servidor não disse quanto falta.
+  const secondsLeft = chat.limit ? chat.secondsLeft : null;
   const started = chat.view !== 'ready' || chat.turns.length > 0;
   // Fontes e `done` ficam de fora: a tela não pula para o fim da lista de fontes.
   const { ref: scroller, onScroll, follow } = useStickToBottom(
     chat.conversationId,
     last ? `${chat.turns.length}|${last.answer.length}|${last.searching}|${last.status === 'error'}` : null,
   );
+
+  const { ref: limitedTurnRef, offScreen } = useOffScreen(scroller);
+  const turnShowsLimit = last?.errorCode === 'RATE_LIMITED';
 
   // Em toque, focar o campo abriria o teclado por cima da resposta.
   const focusInput = useCallback(() => {
@@ -136,7 +148,7 @@ export default function ChatPage() {
       : !last
         ? ''
         : chat.live
-          ? announcement(last)
+          ? announcement(last, limited ? chat.limit!.seconds : secondsLeft)
           : 'Conversa aberta.';
 
   return (
@@ -187,13 +199,15 @@ export default function ChatPage() {
                 onNew={startNew}
               />
             ) : chat.turns.length === 0 ? (
-              <EmptyState onAsk={ask} />
+              <EmptyState onAsk={ask} disabled={limited} />
             ) : (
               <ol className="space-y-12 py-8" aria-label="Conversa">
                 {chat.turns.map((turn) => (
                   <TurnView
                     key={turn.id}
                     turn={turn}
+                    secondsLeft={secondsLeft}
+                    errorRef={turn === last && turnShowsLimit ? limitedTurnRef : undefined}
                     onRetry={
                       // repetir um CONFLICT daria o mesmo erro
                       turn === last && turn.errorCode !== 'CONFLICT'
@@ -215,6 +229,8 @@ export default function ChatPage() {
           inputRef={input}
           responding={chat.responding}
           blocked={chat.view !== 'ready'}
+          limited={limited}
+          notice={limited && (!turnShowsLimit || offScreen) ? limitMessage(chat.secondsLeft) : null}
           onSend={ask}
           onStopFocusLost={focusInput}
           onStop={() => {
@@ -266,6 +282,7 @@ export default function ChatPage() {
         {removedNotice === 'page' ? 'Conversa apagada.' : ''}
       </p>
       <ListFailureStatus failed={list.failed} />
+      <LimitStatus limited={limited} announcedByTurn={turnShowsLimit} />
     </div>
   );
 }

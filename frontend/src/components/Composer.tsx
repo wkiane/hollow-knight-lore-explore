@@ -5,6 +5,10 @@ type ComposerProps = {
   responding: boolean;
   /** A conversa ainda não está aberta: dá para escrever, não para enviar. */
   blocked: boolean;
+  /** Limite de perguntas em vigor: não envia. */
+  limited: boolean;
+  /** Aviso do limite quando o turno que o mostraria não está visível. */
+  notice: string | null;
   /** Devolve false se não enviou, para o texto continuar no campo. */
   onSend: (question: string) => boolean;
   onStop: () => void;
@@ -15,7 +19,7 @@ type ComposerProps = {
 const MAX = 1000;
 const DOUBLE_CLICK_MS = 500;
 
-export default function Composer({ inputRef, responding, blocked, onSend, onStop, onStopFocusLost }: ComposerProps) {
+export default function Composer({ inputRef, responding, blocked, limited, notice, onSend, onStop, onStopFocusLost }: ComposerProps) {
   const [text, setText] = useState('');
   const sentByButtonAt = useRef(-Infinity);
 
@@ -50,6 +54,11 @@ export default function Composer({ inputRef, responding, blocked, onSend, onStop
       <label htmlFor="question" className="sr-only">
         Sua pergunta sobre a lore
       </label>
+      {notice && (
+        <p id="limit-notice" className="mb-2 px-3 text-sm text-balance text-infection">
+          {notice}
+        </p>
+      )}
       <div className="flex items-end gap-2 rounded-3xl border border-mist/50 bg-abyss p-2 focus-within:border-lumen">
         <textarea
           id="question"
@@ -58,6 +67,7 @@ export default function Composer({ inputRef, responding, blocked, onSend, onStop
           onChange={(event) => setText(event.target.value)}
           onKeyDown={onKeyDown}
           maxLength={MAX}
+          aria-describedby={notice ? 'limit-notice' : undefined}
           rows={1}
           placeholder="Sua pergunta"
           className="field-sizing-content max-h-40 min-w-0 flex-1 resize-none bg-transparent px-3 py-2 text-lg leading-snug outline-none placeholder:text-mist"
@@ -81,7 +91,7 @@ export default function Composer({ inputRef, responding, blocked, onSend, onStop
           <button
             key="send"
             type="submit"
-            disabled={blocked || !text.trim()}
+            disabled={blocked || limited || !text.trim()}
             className="shrink-0 rounded-full bg-pale px-4 py-2 text-abyss hover:bg-lumen disabled:bg-stone disabled:text-mist"
           >
             Perguntar
