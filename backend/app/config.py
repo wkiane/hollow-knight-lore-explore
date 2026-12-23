@@ -17,7 +17,6 @@ class Settings(BaseSettings):
         hide_input_in_errors=True,
     )
 
-    app_port: int = 3100
     database_url: str
     redis_addr: str
     redis_prefix: str = ""

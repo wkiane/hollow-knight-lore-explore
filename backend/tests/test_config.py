@@ -10,7 +10,7 @@ REQUIRED = {
 
 
 def load(monkeypatch: pytest.MonkeyPatch, env: dict[str, str]) -> Settings:
-    for key in ("APP_PORT", "DATABASE_URL", "REDIS_ADDR", "REDIS_PREFIX", "CORS_ORIGINS"):
+    for key in ("DATABASE_URL", "REDIS_ADDR", "REDIS_PREFIX", "CORS_ORIGINS"):
         monkeypatch.setenv(key, env.get(key, ""))
     return Settings(_env_file=None)
 
@@ -20,13 +20,11 @@ def test_le_todas_as_variaveis(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch,
         REQUIRED
         | {
-            "APP_PORT": "4000",
             "REDIS_PREFIX": "proj",
             "CORS_ORIGINS": "http://a.test, http://b.test",
         },
     )
 
-    assert settings.app_port == 4000
     assert settings.database_url == REQUIRED["DATABASE_URL"]
     assert settings.redis_addr == "localhost:6379"
     assert settings.redis_prefix == "proj"
@@ -36,7 +34,6 @@ def test_le_todas_as_variaveis(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_usa_padroes_quando_opcionais_faltam(monkeypatch: pytest.MonkeyPatch) -> None:
     settings = load(monkeypatch, REQUIRED)
 
-    assert settings.app_port == 3100
     assert settings.cors_origins == ["http://localhost:5180"]
 
 
