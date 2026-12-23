@@ -2,12 +2,20 @@ import asyncio
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from typing import Any
+from uuid import uuid4
 
+import httpx
 import pytest
+from fastapi import FastAPI
 from redis.asyncio import Redis
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import create_redis
+from app.config import Settings
+from app.database import create_redis, get_session
+from app.main import create_app
 from app.services.rate_limit import RateLimitedError, RateLimiter, RateLimitUnavailableError
+from tests.llm import FakeProvider
 
 NOW = datetime(2026, 3, 10, 12, 0, 20, tzinfo=UTC)
 TO_MIDNIGHT = 12 * 3600 - 20
@@ -169,3 +177,133 @@ async def test_redis_mudo_bloqueia_em_1s() -> None:
         await client.aclose()
 
     assert 0.9 < elapsed < 1.5
+
+
+# Rota
+
+FRONT_ORIGIN = "http://localhost:5180"
+
+
+def app_with(redis_addr: str, prefix: str = "test", **limits: int) -> FastAPI:
+    """Sem banco e sem IA: quem passa do limite recebe 503 SERVICE_UNAVAILABLE."""
+    return create_app(
+        Settings(
+            _env_file=None,
+            database_url="postgresql+psycopg://u:p@127.0.0.1:1/x",
+            redis_addr=redis_addr,
+            redis_prefix=prefix,
+            cors_origins=[FRONT_ORIGIN],
+            **limits,  # type: ignore[arg-type]
+        )
+    )
+
+
+async def post(
+    app: FastAPI, client: tuple[str, int] | None = (IP, 1), headers: dict[str, str] | None = None
+) -> httpx.Response:
+    transport = httpx.ASGITransport(app=app, client=client)  # type: ignore[arg-type]
+    body = {"conversation_id": str(uuid4()), "turn_id": str(uuid4()), "question": "Quem?"}
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        return await http.post(
+            "/api/chat", json=body, headers={"Origin": FRONT_ORIGIN} | (headers or {})
+        )
+
+
+def code_of(response: httpx.Response) -> Any:
+    return response.json()["error"]["code"]
+
+
+async def test_post_chat_bloqueado_antes_do_banco_e_da_ia(
+    redis_addr: str, redis_prefix: str
+) -> None:
+    app = app_with(redis_addr, redis_prefix, chat_limit_per_day=1)
+    async with app.router.lifespan_context(app):
+        # Passou no limite e parou na IA, que não está configurada.
+        assert code_of(await post(app)) == "SERVICE_UNAVAILABLE"
+
+        without_llm = await post(app)
+        provider = FakeProvider()
+        app.state.llm = provider.llm
+        with_llm = await post(app)
+
+    for response in (without_llm, with_llm):
+        assert response.status_code == 429
+        assert response.json() == {
+            "error": {"code": "RATE_LIMITED", "message": "limite de perguntas por dia atingido"}
+        }
+        assert IP not in response.text
+        assert 1 <= int(response.headers["retry-after"]) <= 86400
+        assert response.headers["access-control-allow-origin"] == FRONT_ORIGIN
+        assert response.headers["access-control-expose-headers"] == "Retry-After"
+    assert provider.requests == []
+
+
+async def test_post_chat_com_redis_fora_devolve_503_proprio() -> None:
+    provider = FakeProvider()
+    app = app_with("127.0.0.1:1")
+    app.state.llm = provider.llm
+
+    response = await post(app)
+
+    assert response.status_code == 503
+    assert response.json() == {
+        "error": {
+            "code": "RATE_LIMIT_UNAVAILABLE",
+            "message": "limite de perguntas indisponível; tente mais tarde",
+        }
+    }
+    assert response.headers["access-control-allow-origin"] == FRONT_ORIGIN
+    assert provider.requests == []
+
+
+async def test_post_chat_ignora_x_forwarded_for(redis_addr: str, redis_prefix: str) -> None:
+    app = app_with(redis_addr, redis_prefix, chat_limit_per_day=1)
+    async with app.router.lifespan_context(app):
+        await post(app, headers={"X-Forwarded-For": "2.2.2.2"})
+
+        spoofed = await post(app, headers={"X-Forwarded-For": "3.3.3.3"})
+        neighbor = await post(app, client=("2.2.2.2", 1))
+
+    assert code_of(spoofed) == "RATE_LIMITED"
+    assert code_of(neighbor) == "SERVICE_UNAVAILABLE"
+
+
+async def test_post_chat_sem_ip_tambem_tem_limite(redis_addr: str, redis_prefix: str) -> None:
+    app = app_with(redis_addr, redis_prefix, chat_limit_per_day=1)
+    async with app.router.lifespan_context(app):
+        codes = [code_of(await post(app, client=None)) for _ in range(2)]
+
+    assert codes == ["SERVICE_UNAVAILABLE", "RATE_LIMITED"]
+
+
+@pytest.mark.parametrize(
+    ("limits", "message"),
+    [
+        ({"chat_limit_per_minute": 1}, "por minuto"),
+        ({"chat_limit_per_day": 1}, "por dia"),
+        ({"chat_limit_global_per_day": 1}, "do site"),
+    ],
+    ids=str,
+)
+async def test_post_chat_usa_os_limites_da_config(
+    redis_addr: str, redis_prefix: str, limits: dict[str, int], message: str
+) -> None:
+    app = app_with(redis_addr, redis_prefix, **limits)
+    async with app.router.lifespan_context(app):
+        # Três, e não duas: o minuto pode virar entre uma e outra.
+        responses = [await post(app) for _ in range(3)]
+
+    assert message in responses[-1].text or message in responses[-2].text
+
+
+async def test_outras_rotas_nao_tem_limite(db: AsyncSession) -> None:
+    app = app_with("127.0.0.1:1")
+    app.dependency_overrides[get_session] = lambda: db
+    transport = httpx.ASGITransport(app=app)
+
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as http:
+        search = await http.get("/api/search", params={"q": "wyrm"})
+        conversations = await http.get("/api/conversations")
+        missing = await http.delete(f"/api/conversations/{uuid4()}")
+
+    assert [r.status_code for r in (search, conversations, missing)] == [200, 200, 404]
