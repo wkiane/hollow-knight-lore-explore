@@ -1,7 +1,7 @@
 import logging
 from collections.abc import AsyncIterator, Sequence
 from contextlib import aclosing
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
@@ -11,11 +11,13 @@ from pydantic import BaseModel, StringConstraints
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_session
+from app.errors import ApiError
 from app.models import Turn
 from app.routes.search import License, SearchResult
 from app.services.chat import Delta, Searching, Sources, answer
 from app.services.conversations import TurnConflictError, previous_turns, save_turn
 from app.services.llm import Llm, LlmLimitError
+from app.services.rate_limit import RateLimitedError, RateLimiter, RateLimitUnavailableError
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +34,20 @@ class ChatRequest(BaseModel):
 
 class Source(SearchResult):
     number: int
+
+
+async def limit_questions(request: Request) -> None:
+    limiter: RateLimiter = request.app.state.rate_limiter
+    # O IP da conexão: X-Forwarded-For pode ser falsificado.
+    host = request.client.host if request.client else None
+    try:
+        await limiter.check(host, datetime.now(UTC))
+    except RateLimitedError as exc:
+        headers = {"Retry-After": str(exc.retry_after)}
+        raise ApiError(429, "RATE_LIMITED", str(exc), headers) from None
+    except RateLimitUnavailableError:
+        message = "limite de perguntas indisponível; tente mais tarde"
+        raise ApiError(503, "RATE_LIMIT_UNAVAILABLE", message) from None
 
 
 def get_llm(request: Request) -> Llm:
@@ -51,7 +67,8 @@ async def get_previous_turns(
         raise HTTPException(409, "turn_id já existe em outra conversa") from None
 
 
-@router.post("/chat", response_class=EventSourceResponse)
+# `dependencies` roda antes das dependências dos parâmetros: bloqueada não toca no banco nem na IA.
+@router.post("/chat", response_class=EventSourceResponse, dependencies=[Depends(limit_questions)])
 async def chat(
     body: ChatRequest,
     llm: Annotated[Llm, Depends(get_llm)],
