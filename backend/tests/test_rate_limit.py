@@ -34,7 +34,7 @@ async def blocked(
 
 async def counters(redis: Redis, prefix: str) -> dict[str, int]:
     return {
-        key.decode().removeprefix(prefix): int(await redis.get(key))
+        key.decode().removeprefix(prefix): int(await redis.get(key) or 0)
         async for key in redis.scan_iter(match=f"{prefix}:*", count=1000)
     }
 
