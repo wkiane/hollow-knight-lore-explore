@@ -1,0 +1,32 @@
+# Só para desenvolvimento local: senha simples, por isso as portas abrem apenas em 127.0.0.1.
+# 5434 e 6381 evitam conflito com um Postgres ou Redis já instalado na máquina.
+name: hollow-knight-lore-explore
+
+services:
+  postgres:
+    image: postgres:19
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: hollow_knight_lore_explore
+    ports: ["127.0.0.1:5434:5432"]
+    volumes:
+      - postgres:/var/lib/postgresql
+      - ./docker/create-test-db.sql:/docker-entrypoint-initdb.d/create-test-db.sql:ro
+    healthcheck:
+      # Via TCP: durante a criação dos bancos o Postgres só atende por socket.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:8.12.2
+    ports: ["127.0.0.1:6381:6379"]
+    volumes: ["redis:/data"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+
+volumes:
+  postgres:
+  redis:

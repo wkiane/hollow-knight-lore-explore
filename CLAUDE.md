@@ -19,8 +19,9 @@ Fluxo: contrato → implementar → revisar → merge → documentar → revisar
 
 - Backend: Python 3.13 + FastAPI, SQLAlchemy assíncrono, Alembic e `uv`. TDD (teste antes da feature). Testes obrigatórios em services e rotas.
 - Frontend: React + TypeScript + Tailwind. Um componente por arquivo, chamadas de API só em `services/`, context + reducer só quando props não bastam.
-- Postgres: container `postgres` (5432). Banco `hollow_knight_lore_explore`, testes em `hollow_knight_lore_explore_test`.
-- Redis: container `redis` (6379). Hoje só o `/api/health` usa. Toda chave ou fila começa com `REDIS_PREFIX`.
+- Postgres e Redis: `docker-compose.yml` (`make services`), só em `127.0.0.1`, portas 5434 e 6381. O `backend/.env` diz quais a API usa; um `.env` antigo pode apontar para os containers `postgres` (5432) e `redis` (6379).
+- Bancos: `hollow_knight_lore_explore` e, para testes, `hollow_knight_lore_explore_test`.
+- Redis: hoje só o `/api/health` usa. Toda chave ou fila começa com `REDIS_PREFIX`.
 - Credenciais em `backend/.env` (fora do git). `.worktreeinclude` copia o `.env` para cada worktree.
 
 ## Skills do projeto (`.claude/skills/`)
