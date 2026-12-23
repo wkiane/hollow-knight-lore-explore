@@ -176,6 +176,24 @@ async def test_redis_fora_do_ar_bloqueia() -> None:
         await RateLimiter(client, "test", 10, 10, 10).check(IP, NOW)
 
 
+@pytest.mark.parametrize("reply", [None, [], [0, 0], [0, 0, 0, 0], [None, None, None], "000"])
+async def test_resposta_inesperada_do_script_bloqueia(
+    limiter: MakeLimiter,
+    redis: Redis,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    reply: object,
+) -> None:
+    async def fake_eval(*_: object) -> object:
+        return reply
+
+    monkeypatch.setattr(redis, "eval", fake_eval)
+
+    with pytest.raises(RateLimitUnavailableError):
+        await limiter().check(IP, NOW)
+    assert f"resposta inesperada do Redis: {reply!r}" in caplog.text
+
+
 async def test_redis_mudo_bloqueia_em_1s() -> None:
     """Aceita a conexão TCP e nunca responde."""
     writers: list[asyncio.StreamWriter] = []
