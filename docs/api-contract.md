@@ -82,7 +82,11 @@ Respostas:
 - `200`: `text/event-stream` (eventos abaixo)
 - `409` `CONFLICT`: o `turn_id` já existe em outra conversa
 - `422` `VALIDATION_ERROR`: corpo inválido
+- `429` `RATE_LIMITED`: limite de perguntas atingido (ver "Limite de perguntas"). Header `Retry-After`: segundos inteiros até liberar, 1 ou mais
 - `503` `SERVICE_UNAVAILABLE`: IA não configurada no servidor
+- `503` `RATE_LIMIT_UNAVAILABLE`: o Redis do limite não respondeu; a pergunta é bloqueada
+
+Esses erros vêm antes de o stream começar, em JSON, no formato de erro padrão.
 
 Eventos (`event:` com o nome, `data:` com JSON em uma linha):
 
@@ -113,6 +117,19 @@ Regras:
 - A resposta vem no idioma da pergunta. Se os trechos não respondem, a IA diz que não encontrou.
 - Se o cliente desconectar, o servidor para de chamar a IA.
 - Linhas que começam com `:` são comentários de keep-alive (`: ping`); o cliente as ignora.
+
+Limite de perguntas:
+- Três janelas fixas em UTC, com valores configuráveis no servidor:
+  - por IP, por minuto: padrão 10
+  - por IP, por dia: padrão 200
+  - de todos os clientes juntos, por dia: padrão 1000
+- IPv6 é agrupado por /64. O IP é o da conexão: headers como `X-Forwarded-For` são ignorados.
+- É checado antes de consultar o banco e de chamar a IA, e antes do `409` e do `503` de IA não configurada.
+- Toda pergunta que passa na checagem conta, mesmo que depois falhe. Pergunta bloqueada não conta em nenhuma janela. O cliente não deve supor se um `422` conta ou não.
+- `Retry-After` vai até o fim da janela estourada; se mais de uma estourou, a que termina por último. `message` diz qual limite foi atingido, sem expor o IP.
+- Redis fora do ar ou sem resposta em 1s: `503` `RATE_LIMIT_UNAVAILABLE`, sem chamar a IA nem salvar nada.
+- `Retry-After` é legível pelo navegador (`Access-Control-Expose-Headers`).
+- As outras rotas não têm limite.
 
 O que é salvo:
 - O turno (pergunta, resposta, fontes citadas e `usage`) é salvo só quando a resposta termina bem, antes do `done`. Resposta com erro, interrompida ou com o cliente desconectado não é salva.
