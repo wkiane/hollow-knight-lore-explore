@@ -1,1 +1,0 @@
-CREATE DATABASE hollow_knight_lore_explore_test;
