@@ -60,6 +60,12 @@ Todas escutam só em `127.0.0.1`. `make dev` checa apenas 3100 e 5180. Para ver 
 ss -ltnp | grep -E ':(3100|5180|5434|6381) '
 ```
 
+O `ss` só mostra o processo de outro usuário com `sudo`. Se a porta for de um container, veja qual com:
+
+```bash
+docker ps
+```
+
 ### Depois de atualizar o projeto
 
 `make dev` aplica as migrations, mas só instala o frontend se `frontend/node_modules` não existir. Depois de um `git pull`:
@@ -129,7 +135,7 @@ Se há outra `OPENCODE_API_KEY` no ambiente do shell (ex.: `~/.bashrc`):
 
 Um `backend/.env` criado antes do `docker-compose.yml` aponta para outras portas e senha. O `make setup` não sobrescreve o arquivo.
 
-Abra o `backend/.env` e copie do `backend/.env.example` as linhas `APP_PORT`, `DATABASE_URL`, `TEST_DATABASE_URL`, `REDIS_ADDR` e `CORS_ORIGINS`. Mantenha a sua chave. Depois:
+Abra o `backend/.env` e copie do `backend/.env.example` as linhas `APP_PORT`, `DATABASE_URL`, `TEST_DATABASE_URL`, `REDIS_ADDR`, `CORS_ORIGINS` e `LLM_MODEL`. Mantenha a sua chave. Depois:
 
 ```bash
 make setup

@@ -10,7 +10,7 @@ Chat com IA sobre a lore de Hollow Knight: responde em português com trechos da
 
 ## Como rodar
 
-Instale antes: [Docker](https://docs.docker.com/get-started/get-docker/) com Compose 2.23.1+, [uv](https://docs.astral.sh/uv/getting-started/installation/) (ele baixa o Python 3.13), [Node.js](https://nodejs.org/en/download) 22.13+ (linha 22) ou 24+, `make` e Git. Deixe o Docker aberto.
+Instale antes: [Docker](https://docs.docker.com/get-started/get-docker/) com Compose 2.23.1+, [uv](https://docs.astral.sh/uv/getting-started/installation/) (ele baixa o Python 3.13), [Node.js](https://nodejs.org/en/download) 22.18+ (linha 22) ou 24+, `make` e Git. Deixe o Docker aberto.
 
 Para o chat, você também precisa de uma chave do [OpenCode Go](https://opencode.ai/). O uso pode ser cobrado.
 
@@ -133,7 +133,7 @@ Nos próximos dias, rode só `make dev`.
 | O Docker diz que a porta 5434 ou 6381 está em uso | [Ache o programa que usa a porta](docs/configuracao.md#portas), feche-o e rode o mesmo comando de novo. |
 | `Nenhuma página com conteúdo em ...` | Confira se o `.xml` está em `backend/data/raw/` e repita o passo 4. |
 | O chat diz que não encontrou nada na wiki | Faça o passo 4. Se já fez, a página sobre o assunto pode não estar na lista. |
-| `A IA não está configurada no servidor` | Preencha `OPENCODE_API_KEY` em `backend/.env`. Pare com `Ctrl+C` e rode `make dev`. |
+| `A IA não está configurada no servidor` | Preencha `OPENCODE_API_KEY` em `backend/.env` e confira se `LLM_MODEL` está lá (o exemplo já vem com ele). Pare com `Ctrl+C` e rode `make dev`. |
 | `A IA não conseguiu responder` | Veja o erro no terminal. Se for 401, confira a chave em `backend/.env`. |
 | `Não deu para carregar as conversas` | Confira [se a API e o banco estão no ar](docs/configuracao.md#conferir-se-a-api-está-no-ar). |
 | Banco `down` depois de atualizar um clone antigo | [Atualize o `.env` antigo](docs/configuracao.md#env-antigo). |
@@ -173,7 +173,7 @@ Stack: Python 3.13 com FastAPI, SQLAlchemy assíncrono e Alembic, Postgres, Redi
 
 ## Testes
 
-Na raiz, backend e frontend juntos. Precisa do Docker ligado. Na primeira vez, precisa de internet.
+Na raiz, backend e frontend juntos. Precisa do Docker ligado e do `backend/.env`, criado pelo `make setup`. Na primeira vez, precisa de internet.
 
 ```bash
 make test
@@ -185,6 +185,7 @@ make lint
 ```bash
 make -C backend test       # migrations no banco de teste e pytest
 make -C backend lint       # Ruff e mypy
+make -C backend format     # formata e corrige o que der
 npm --prefix frontend test
 npm --prefix frontend run lint
 npm --prefix frontend run typecheck
