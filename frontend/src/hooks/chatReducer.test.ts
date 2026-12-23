@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { chatReducer, type ChatAction, type ChatState } from './chatReducer';
 
-const empty: ChatState = { conversationId: 'c1', turns: [], view: 'ready', live: false };
+const empty: ChatState = { conversationId: 'c1', turns: [], view: 'ready', live: false, limit: null };
 const run = (...actions: ChatAction[]) => actions.reduce(chatReducer, empty);
 const ask: ChatAction = { type: 'ASK', id: '1', question: 'Q1' };
 const delta = (text: string, id = '1'): ChatAction => ({ type: 'EVENT', id, event: { event: 'delta', data: { text } } });
@@ -83,5 +83,17 @@ describe('chatReducer', () => {
     const open: ChatAction = { type: 'OPEN', conversationId: 'c2' };
     expect(run(open, { type: 'LOAD_FAILED', conversationId: 'c2', notFound: true }).view).toBe('notFound');
     expect(run(open, { type: 'LOAD_FAILED', conversationId: 'c2', notFound: false }).view).toBe('error');
+  });
+});
+
+describe('limite de perguntas', () => {
+  const limit = { until: 1000, seconds: 42 };
+
+  it('vale para todas as conversas: sobrevive a RESET e OPEN', () => {
+    const limited: ChatAction = { type: 'LIMITED', limit };
+    expect(run(limited).limit).toEqual(limit);
+    expect(run(limited, { type: 'RESET', conversationId: 'c2' }).limit).toEqual(limit);
+    expect(run(limited, { type: 'OPEN', conversationId: 'c2' }).limit).toEqual(limit);
+    expect(run(limited, { type: 'LIMITED', limit: null }).limit).toBeNull();
   });
 });

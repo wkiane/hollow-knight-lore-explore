@@ -8,6 +8,8 @@ export type ChatState = {
   view: 'ready' | 'loading' | 'error' | 'notFound';
   /** Houve pergunta nesta visita: só então o status do último turno é anunciado. */
   live: boolean;
+  /** Último limite de perguntas: fim da espera (ms) e duração total (s). Vale para todas as conversas. */
+  limit: { until: number; seconds: number } | null;
 };
 
 export type ChatAction =
@@ -17,6 +19,7 @@ export type ChatAction =
   | { type: 'DONE'; id: string; usage: Usage | null }
   | { type: 'FAIL'; id: string; code: string }
   | { type: 'STOP' }
+  | { type: 'LIMITED'; limit: ChatState['limit'] }
   | { type: 'RESET'; conversationId: string }
   | { type: 'OPEN'; conversationId: string }
   | { type: 'LOADED'; conversationId: string; license: License; turns: SavedTurn[] }
@@ -74,10 +77,12 @@ export function chatReducer(state: ChatState, action: ChatAction): ChatState {
         ...state,
         turns: state.turns.map((t) => (t.status === 'streaming' ? { ...t, status: 'stopped', searching: null } : t)),
       };
+    case 'LIMITED':
+      return { ...state, limit: action.limit };
     case 'RESET':
-      return { conversationId: action.conversationId, turns: [], view: 'ready', live: false };
+      return { ...state, conversationId: action.conversationId, turns: [], view: 'ready', live: false };
     case 'OPEN':
-      return { conversationId: action.conversationId, turns: [], view: 'loading', live: false };
+      return { ...state, conversationId: action.conversationId, turns: [], view: 'loading', live: false };
     // Resposta atrasada de outra conversa é ignorada: vale a última escolhida.
     case 'LOADED':
       if (action.conversationId !== state.conversationId) return state;

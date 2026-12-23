@@ -3,11 +3,14 @@ const BASE_URL: string = import.meta.env.VITE_API_URL ?? 'http://localhost:3100/
 export class ApiError extends Error {
   status: number;
   code: string;
+  /** Segundos do header Retry-After; null se ausente ou inválido. */
+  retryAfter: number | null;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(status: number, code: string, message: string, retryAfter: number | null = null) {
     super(message);
     this.status = status;
     this.code = code;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -21,7 +24,13 @@ export async function send(path: string, init?: RequestInit): Promise<Response> 
   });
   if (!res.ok) {
     const body = (await res.json().catch(() => null)) as ErrorBody | null;
-    throw new ApiError(res.status, body?.error?.code ?? 'UNKNOWN', body?.error?.message ?? res.statusText);
+    const wait = res.headers.get('Retry-After') ?? '';
+    throw new ApiError(
+      res.status,
+      body?.error?.code ?? 'UNKNOWN',
+      body?.error?.message ?? res.statusText,
+      /^\d+$/.test(wait) && Number(wait) > 0 ? Number(wait) : null,
+    );
   }
   return res;
 }
